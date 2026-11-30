@@ -45,18 +45,26 @@ function time(value) {
 
 function current() {
   if (!ready) return source?.position || 0;
-  return audio.currentTime;
+  // offset 是流式转码的起点：服务端从这段开始转，音频自己的 0 秒对应源里的 offset 秒。
+  return audio.currentTime + (source?.offset || 0);
 }
 
 function duration() {
   if (!source) return 0;
-  const actual = Number.isFinite(audio.duration) ? audio.duration : 0;
+  const offset = source.offset || 0;
+  const actual = Number.isFinite(audio.duration) ? audio.duration + offset : 0;
   return actual || source.duration;
+}
+
+// 流式转码没有 Content-Length，浏览器只能当直播流处理，拖动不可用。
+function seekable() {
+  return Number.isFinite(audio.duration);
 }
 
 function render() {
   const total = duration();
-  position.disabled = !ready || !total || changing || failed;
+  const canSeek = seekable();
+  position.disabled = !ready || !total || changing || failed || !canSeek;
   if (!dragging) {
     position.max = total;
     position.value = current();
@@ -71,8 +79,8 @@ function render() {
     play.setAttribute('aria-label', label);
   }
   play.disabled = !source || changing;
-  byId('rewind').disabled = !ready || changing || failed;
-  byId('forward').disabled = !ready || !total || changing || failed;
+  byId('rewind').disabled = !ready || changing || failed || !canSeek;
+  byId('forward').disabled = !ready || !total || changing || failed || !canSeek;
 }
 
 function send(type, fields = {}) {
@@ -298,20 +306,24 @@ function switchChapter(index) {
 }
 
 function seek(value) {
-  if (!ready || changing || failed) return;
+  if (!ready || changing || failed || !seekable()) return;
+  const offset = source?.offset || 0;
   const nextPosition = Math.max(0, duration() ? Math.min(value, duration()) : value);
-  audio.currentTime = nextPosition;
+  audio.currentTime = Math.max(0, nextPosition - offset);
   render();
 }
 
 audio.addEventListener('loadedmetadata', () => {
   if (!source || changing || audio.currentSrc !== source.url) return;
-  if (source.position > 0) {
+  // 流式转码本身就从断点开始，不能再按绝对位置 seek。
+  if (source.position > 0 && !source.offset) {
     const end = duration();
     audio.currentTime = end ? Math.min(source.position, Math.max(0, end - 0.1)) : source.position;
   }
   ready = true;
-  status.textContent = source.transcode ? '转码播放' : '';
+  status.textContent = source.transcode
+    ? (seekable() ? '转码播放' : '转码播放中，转完后可拖动')
+    : '';
   if (source.autoplay) void tryPlay();
   render();
 });
@@ -323,7 +335,9 @@ audio.addEventListener('play', () => {
 audio.addEventListener('playing', () => {
   if (!ready || changing) return;
   auditioned = true;
-  status.textContent = source.transcode ? '转码播放' : '';
+  status.textContent = source.transcode
+    ? (seekable() ? '转码播放' : '转码播放中，转完后可拖动')
+    : '';
   if (startPending) {
     startPending = false;
     save({ started: true });

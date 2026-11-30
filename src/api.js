@@ -169,14 +169,18 @@ class CroonApi {
     return this.request('/works/' + segment(bookId) + '/cover', { signal });
   }
 
-  stream(chapterId, transcode, range, signal) {
+  stream(chapterId, transcode, range, signal, start = 0) {
     const headers = { 'accept-encoding': 'identity', 'accept-language': 'en' };
     if (range) headers.range = range;
-    // 插件跑在 VS Code 自己的 Electron 里，那份精简 ffmpeg.dll 没有 AAC 解码器，
-    // 所以要服务端转成 MP3 —— 它的 mp3 解码器是有的。
-    const target = transcode
-      ? '/tracks/' + segment(chapterId) + '/transcode?format=mp3'
-      : '/tracks/' + segment(chapterId) + '/audio';
+    let target = '/tracks/' + segment(chapterId) + '/audio';
+    if (transcode) {
+      // 插件跑在 VS Code 自己的 Electron 里，那份精简 ffmpeg.dll 没有 AAC 解码器，
+      // 所以要服务端转成 MP3 —— 它的 mp3 解码器是有的。
+      // stream=1 让服务端边转边发，远程音源不必等整集下载完；
+      // start 从断点开始转，续听不用从头等。
+      target = '/tracks/' + segment(chapterId) + '/transcode?format=mp3&stream=1';
+      if (start >= 1) target += '&start=' + Math.floor(start);
+    }
     return this.request(target, { headers, signal });
   }
 }

@@ -85,10 +85,10 @@ class MediaProxy {
     this.origin = `http://${this.host}`;
   }
 
-  source(api, chapterId, transcode) {
+  source(api, chapterId, transcode, start = 0) {
     this.clear();
     const path = '/audio/' + randomUUID();
-    this.current = { path, api, chapterId, transcode, abort: new AbortController() };
+    this.current = { path, api, chapterId, transcode, start, abort: new AbortController() };
     return this.origin + path;
   }
 
@@ -160,7 +160,7 @@ class MediaProxy {
     const timeout = setTimeout(() => controller.abort(), stream.transcode ? 120000 : 20000);
     try {
       const upstream = await stream.api.stream(
-        stream.chapterId, stream.transcode, request.headers.range, signal,
+        stream.chapterId, stream.transcode, request.headers.range, signal, stream.start,
       );
       const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
       if (!upstream.ok) {

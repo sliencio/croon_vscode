@@ -203,7 +203,9 @@ class Player {
   loadSource(transcode, position, autoplay, duration = this.source?.duration || 0) {
     const chapter = this.chapters[this.index];
     const serial = ++this.sequence;
-    const url = this.proxy.source(this.api, chapter.id, transcode);
+    // 转码流直接从断点开始转，避免续听时还要从第 0 秒开始等。
+    const offset = transcode ? Math.max(0, Math.floor(position)) : 0;
+    const url = this.proxy.source(this.api, chapter.id, transcode, offset);
     this.source = {
       type: 'load',
       serial,
@@ -215,6 +217,7 @@ class Player {
       count: this.chapters.length,
       transcode,
       position,
+      offset,
       duration,
       autoplay,
     };
