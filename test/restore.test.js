@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { CoverCache } = require('../src/cover-cache');
 const { CroonApi } = require('../src/api');
+const { MediaProxy } = require('../src/media-proxy');
 
 test('封面缓存跨实例保留，强制同步后重新获取', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'croon-cover-'));
@@ -103,4 +104,57 @@ test('有声书列表按媒体源获取后续分页', async (t) => {
   const api = new CroonApi('https://example.com', { token: 'token' });
   assert.deepEqual(await api.books('4'), [{ id: 1 }, { id: 2 }]);
   assert.deepEqual(offsets, [0, 1]);
+});
+
+test('音频代理保留具体的播放失败原因并区分能否回退转码', async (t) => {
+  const proxy = new MediaProxy();
+  await proxy.start();
+  t.after(() => proxy.dispose());
+  const cases = [
+    { status: 404, code: 'file_missing', output: /无法读取/, tryTranscode: false },
+    { status: 401, code: 'invalid_token', output: /登录已失效/, tryTranscode: false },
+    { status: 401, output: /远程音源凭据/, tryTranscode: false },
+    { status: 416, output: /音频片段/, tryTranscode: true, range: 'bytes */1024' },
+    { status: 501, code: 'transcode_unavailable', transcode: true, output: /未启用 FFmpeg/, tryTranscode: false },
+    {
+      status: 501, code: 'transcode_unavailable', transcode: true, output: /WebDAV/, tryTranscode: false,
+      message: 'transcoding is only supported for local sources and .strm targets',
+    },
+    { status: 500, code: 'transcode_failed', transcode: true, output: /转码失败/, tryTranscode: false },
+  ];
+  for (const item of cases) {
+    const api = { stream: async () => item.code
+      ? Response.json({ error: { code: item.code, message: item.message } }, { status: item.status })
+      : new Response(null, { status: item.status, headers: item.range ? { 'content-range': item.range } : {} }) };
+    const url = proxy.source(api, 1, item.transcode === true);
+    const response = await fetch(url);
+    assert.equal(response.status, item.status);
+    if (item.range) assert.equal(response.headers.get('content-range'), item.range);
+    assert.match(proxy.audioFailure.message, item.output);
+    assert.equal(proxy.audioFailure.tryTranscode, item.tryTranscode);
+  }
+});
+
+test('音频代理转发通用二进制流和 Range，拒绝音源的 HTML 页面', async (t) => {
+  const proxy = new MediaProxy();
+  await proxy.start();
+  t.after(() => proxy.dispose());
+  const api = { stream: async (_id, _transcode, range) => {
+    assert.equal(range, 'bytes=0-2');
+    return new Response('ID3', { status: 206, headers: {
+      'content-type': 'application/x-download', 'content-range': 'bytes 0-2/42',
+    } });
+  } };
+  const response = await fetch(proxy.source(api, 1, false), { headers: { range: 'bytes=0-2' } });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(response.headers.get('content-range'), 'bytes 0-2/42');
+  assert.equal(await response.text(), 'ID3');
+  assert.equal(proxy.audioFailure, undefined);
+
+  const invalid = await fetch(proxy.source({ stream: async () =>
+    new Response('<html>', { headers: { 'content-type': 'text/html' } }) }, 2, false));
+  assert.equal(invalid.status, 502);
+  assert.match(proxy.audioFailure.message, /不是可播放的音频/);
+  assert.equal(proxy.audioFailure.tryTranscode, true);
 });

@@ -170,7 +170,7 @@ class CroonApi {
   }
 
   stream(chapterId, transcode, range, signal) {
-    const headers = { 'accept-encoding': 'identity' };
+    const headers = { 'accept-encoding': 'identity', 'accept-language': 'en' };
     if (range) headers.range = range;
     return this.request('/tracks/' + segment(chapterId) + (transcode ? '/transcode' : '/audio'), { headers, signal });
   }

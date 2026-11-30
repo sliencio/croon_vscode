@@ -262,7 +262,6 @@ input[type="range"] {
 
 .items small,
 #author,
-#chapter-number,
 .times,
 #status,
 #sync {
@@ -285,7 +284,6 @@ h1 {
 }
 
 h2 {
-  margin-top: 3px;
   font-size: 14px;
 }
 

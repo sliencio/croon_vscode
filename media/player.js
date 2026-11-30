@@ -132,6 +132,10 @@ function receiveCatalog(items) {
 
 function matchingItems(kind, items) {
   const filter = byId(kind + '-search').value.trim().toLocaleLowerCase();
+  if (kind === 'chapter' && filter) {
+    const query = filter.replace(/\s+/g, '');
+    return items.filter(({ title }) => title.replace(/\s+/g, '').includes(query));
+  }
   return filter ? items.filter(({ title, detail }) =>
     (title + ' ' + detail).toLocaleLowerCase().includes(filter)) : items;
 }
@@ -264,7 +268,6 @@ function load(message) {
   byId('book').textContent = source.book;
   byId('author').textContent = source.author;
   byId('author').hidden = !source.author;
-  byId('chapter').textContent = source.chapter;
   byId('chapter-number').textContent = `第 ${source.index + 1} 集 · 共 ${source.count} 集`;
   byId('previous').disabled = source.index === 0;
   byId('next').disabled = source.index + 1 >= source.count;
@@ -281,7 +284,7 @@ function changeSource(type, nextPosition, autoplay) {
   save();
   changing = true;
   audio.pause();
-  send(type, { position: nextPosition, autoplay, duration: duration() });
+  send(type, { position: nextPosition, autoplay, duration: duration(), mediaError: audio.error?.code });
   render();
 }
 
@@ -345,14 +348,8 @@ audio.addEventListener('ended', () => {
   render();
 });
 audio.addEventListener('error', () => {
-  if (!source || changing || failed || audio.currentSrc !== source.url) return;
-  if (!source.transcode) {
-    changeSource('fallback', current(), !ready ? source.autoplay : auditioned || !audio.paused);
-    return;
-  }
-  failed = true;
-  status.textContent = '无法播放音频。请检查登录状态、音源和服务端 FFmpeg 后重试。';
-  render();
+  if (!source || changing || failed || !audio.error || audio.src !== source.url) return;
+  changeSource('audioError', current(), !ready ? source.autoplay : auditioned || !audio.paused);
 });
 
 for (const tab of ['browse', 'recent', 'playback']) {
@@ -421,7 +418,12 @@ volume.addEventListener('change', updatePreferences);
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'load') load(data);
-  else if (data.type === 'section') showSection(data.section);
+  else if (data.type === 'audioError' && data.serial === source?.serial) {
+    changing = false;
+    failed = true;
+    status.textContent = data.message;
+    render();
+  } else if (data.type === 'section') showSection(data.section);
   else if (data.type === 'about' && data.request === aboutRequest && section === 'about') {
     byId('server-version').textContent = data.version;
   } else if (data.type === 'session') {

@@ -12,10 +12,6 @@ function seconds(value) {
   return hours ? [hours, ...parts].join(':') : parts.join(':');
 }
 
-function chapterTitle(chapter, index) {
-  return chapter.title || `第 ${index + 1} 集`;
-}
-
 const icons = {
   chapters: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
   previous: '<path d="M5 5v14m13-13L8 12l10 6z"/>',
@@ -83,10 +79,7 @@ function html(webview, media, origin, version) {
         <p id="author" hidden></p>
       </header>
       <div class="track">
-        <div>
-          <p id="chapter-number"></p>
-          <h2 id="chapter"></h2>
-        </div>
+        <h2 id="chapter-number"></h2>
         <button id="chapters" class="icon-button" type="button" aria-label="选章" title="选章" aria-expanded="false" aria-controls="chapter-list">${icon('chapters')}</button>
       </div>
       <label class="visually-hidden" for="position">播放进度</label>
@@ -117,7 +110,7 @@ function html(webview, media, origin, version) {
       <p id="status" role="status"></p>
       <p id="sync" role="status" hidden></p>
       <div id="chapter-list" hidden>
-        <input id="chapter-search" type="search" aria-label="搜索章节" placeholder="搜索章节">
+        <input id="chapter-search" type="search" aria-label="搜索集数" placeholder="搜索集数">
         <p id="chapter-status" role="status"></p>
         <div id="chapter-scroll" tabindex="0" aria-label="章节列表">
           <ul id="chapter-items" class="items"></ul>
@@ -218,7 +211,6 @@ class Player {
       bookId: this.book.id,
       book: this.book.title || '未命名书籍',
       author: [this.book.author, this.book.narrator].filter(Boolean).join(' · '),
-      chapter: chapterTitle(chapter, this.index),
       index: this.index,
       count: this.chapters.length,
       transcode,
@@ -261,7 +253,7 @@ class Player {
     if (!this.chapters) return;
     this.post({ type: 'chapters', items: this.chapters.map((chapter, index) => ({
       id: index,
-      title: chapterTitle(chapter, index),
+      title: `第 ${index + 1} 集`,
       detail: chapter.duration_ms > 0 ? seconds(chapter.duration_ms / 1000) : '',
     })) });
   }
@@ -305,12 +297,22 @@ class Player {
     if (!source || message.serial !== source.serial) return;
     if (message.type === 'switch' && Number.isInteger(message.index)) {
       this.loadChapter(message.index);
-    } else if (['fallback', 'retry'].includes(message.type)
+    } else if (['audioError', 'retry'].includes(message.type)
         && Number.isFinite(message.position) && message.position >= 0) {
-      const transcode = source.transcode || message.type === 'fallback';
+      const failure = this.proxy.audioFailure;
+      if (message.type === 'audioError' && (source.transcode || (failure && !failure.tryTranscode))) {
+        const browserError = message.mediaError === 2
+          ? 'VS Code 在加载转码音频时连接中断，请重试。'
+          : 'VS Code 无法解码服务端返回的 AAC 音频。';
+        this.post({
+          type: 'audioError', serial: source.serial,
+          message: failure?.message || browserError,
+        });
+        return;
+      }
       const duration = source.duration || (Number.isFinite(message.duration) ? Math.max(0, message.duration) : 0);
       const position = duration ? Math.min(message.position, Math.max(0, duration - 0.1)) : message.position;
-      this.loadSource(transcode, position, message.autoplay === true, duration);
+      this.loadSource(message.type === 'audioError', position, message.autoplay === true, duration);
     } else if (message.type === 'progress') {
       this.saveProgress(message, view);
     }
