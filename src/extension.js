@@ -242,25 +242,27 @@ async function activate(context) {
     });
   }
 
-  player.onPlaylistAction = run(async ({ id, catalogKey }) => {
+  player.onPlaylistAction = run(async ({ id, ids, catalogKey }) => {
     const session = api;
     if (!session) return;
     let playlist;
-    const addingSong = id !== undefined;
+    const addingSong = id !== undefined || Array.isArray(ids);
+    const requested = new Set(ids || [id]);
+    const tracks = addingSong ? (musicQueues.get(catalogKey) || []).filter(song => requested.has(song.id)) : [];
     if (addingSong) {
-      const track = musicQueues.get(catalogKey)?.find(song => song.id === id);
-      if (!track) return;
+      if (!tracks.length || tracks.length !== requested.size) return;
       const lists = await session.playlists();
       if (lists.length) {
         const choice = await vscode.window.showQuickPick([
           { label: '新建歌单' },
           ...lists.map(list => ({ label: list.title, description: `${list.item_count} 首`, playlist: list })),
-        ], { title: '添加到歌单', placeHolder: track.title });
+        ], { title: '添加到歌单', placeHolder: tracks.length === 1 ? tracks[0].title : `已选 ${tracks.length} 首` });
         if (!choice) return;
         playlist = choice.playlist;
       }
     }
     let changed = false;
+    let done = false;
     try {
       if (!playlist) {
         const title = (await askPlaylistTitle())?.trim();
@@ -269,11 +271,14 @@ async function activate(context) {
         changed = true;
       }
       if (addingSong) {
-        await session.addPlaylistTrack(playlist.id, id);
-        changed = true;
+        for (const track of tracks) {
+          await session.addPlaylistTrack(playlist.id, track.id);
+          changed = true;
+        }
       }
+      done = true;
     } finally {
-      if (changed) player.post({ type: 'playlistChanged' });
+      if (changed) player.post({ type: 'playlistChanged', done, catalogKey });
     }
     void vscode.window.showInformationMessage(addingSong ? `已添加到歌单 · ${playlist.title}` : `已创建歌单 · ${playlist.title}`);
   });

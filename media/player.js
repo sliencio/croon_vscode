@@ -39,6 +39,9 @@ let sectionBeforeAbout = 'recent';
 let aboutRequest = 0;
 let request = 0;
 let catalogItems = [];
+let selectingSongs = false;
+let selectionKey;
+const selectedSongs = new Set();
 const catalogCache = new Map();
 let chapterItems = [];
 const pageSize = 100;
@@ -194,6 +197,11 @@ function showSection(next, reload = false) {
 function fetchCatalog(refresh = false) {
   const library = byId('library');
   const key = catalogKey();
+  if (key !== selectionKey) {
+    selectionKey = key;
+    selectingSongs = false;
+    selectedSongs.clear();
+  }
   const cached = catalogCache.get(key);
   const music = contentType.value === 'music';
   const musicLibrary = music && section === 'browse';
@@ -239,6 +247,10 @@ function receiveCatalog(items) {
       && item.position?.device_name === previous.position?.device_name;
   });
   catalogItems = items;
+  if (selectedSongs.size) {
+    const available = new Set(items.map(item => item.id));
+    for (const id of selectedSongs) if (!available.has(id)) selectedSongs.delete(id);
+  }
   if (!unchanged || !items.length) renderCatalog();
 }
 
@@ -342,13 +354,25 @@ function renderItems(kind, items, onSelect) {
     button.addEventListener('click', () => onSelect(item));
     entry.append(button);
     if (kind === 'catalog' && contentType.value === 'music' && !item.group) {
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'song-add';
-      add.textContent = '＋';
-      add.title = '添加到歌单';
-      add.setAttribute('aria-label', '添加到歌单 · ' + item.title);
-      add.addEventListener('click', () => send('playlistAction', { id: item.id, catalogKey: catalogKey() }));
+      const add = document.createElement(selectingSongs ? 'input' : 'button');
+      if (selectingSongs) {
+        add.type = 'checkbox';
+        add.checked = selectedSongs.has(item.id);
+        add.className = 'song-select';
+        add.setAttribute('aria-label', item.title);
+        add.addEventListener('change', () => {
+          if (add.checked) selectedSongs.add(item.id);
+          else selectedSongs.delete(item.id);
+          updateSelectedSongs();
+        });
+      } else {
+        add.type = 'button';
+        add.className = 'song-add';
+        add.textContent = '＋';
+        add.title = '添加到歌单';
+        add.setAttribute('aria-label', '添加到歌单 · ' + item.title);
+        add.addEventListener('click', () => send('playlistAction', { id: item.id, catalogKey: catalogKey() }));
+      }
       entry.className = 'song-actions';
       entry.append(add);
     }
@@ -357,11 +381,29 @@ function renderItems(kind, items, onSelect) {
   list.replaceChildren(fragment);
 }
 
+function updateSelectedSongs() {
+  const add = byId('add-selected-songs');
+  add.disabled = selectedSongs.size === 0;
+  add.textContent = selectedSongs.size ? `添加到歌单 (${selectedSongs.size})` : '添加到歌单';
+  const matches = matchingItems('catalog', catalogItems).filter(item => !item.group);
+  byId('select-all-songs').textContent = matches.length && matches.every(item => selectedSongs.has(item.id))
+    ? '取消全选' : '全选';
+}
+
 function renderCatalog() {
   const matches = matchingItems('catalog', catalogItems);
+  byId('song-selection').hidden = contentType.value !== 'music' || !catalogItems.some(item => !item.group);
+  byId('select-songs').setAttribute('aria-pressed', String(selectingSongs));
+  byId('select-songs').textContent = selectingSongs ? '完成' : '选择';
+  byId('select-all-songs').hidden = byId('add-selected-songs').hidden = !selectingSongs;
+  updateSelectedSongs();
   renderItems('catalog', matches.slice(0, catalogLimit), (item) => {
     if (item.group) selectMusicCategory(musicTab, item);
-    else send('openItem', { id: item.id, section, contentType: contentType.value, catalogKey: catalogKey() });
+    else if (selectingSongs) {
+      if (selectedSongs.has(item.id)) selectedSongs.delete(item.id);
+      else selectedSongs.add(item.id);
+      renderCatalog();
+    } else send('openItem', { id: item.id, section, contentType: contentType.value, catalogKey: catalogKey() });
   });
   byId('catalog-more').hidden = matches.length <= catalogLimit;
   byId('catalog-status').textContent = matches.length ? ''
@@ -630,6 +672,23 @@ byId('catalog-search').addEventListener('input', () => {
   catalogLimit = pageSize;
   renderCatalog();
 });
+byId('select-songs').addEventListener('click', () => {
+  selectingSongs = !selectingSongs;
+  selectedSongs.clear();
+  renderCatalog();
+});
+byId('select-all-songs').addEventListener('click', () => {
+  const matches = matchingItems('catalog', catalogItems).filter(item => !item.group);
+  const adding = matches.some(item => !selectedSongs.has(item.id));
+  for (const item of matches) {
+    if (adding) selectedSongs.add(item.id);
+    else selectedSongs.delete(item.id);
+  }
+  renderCatalog();
+});
+byId('add-selected-songs').addEventListener('click', () => send('playlistAction', {
+  ids: [...selectedSongs], catalogKey: catalogKey(),
+}));
 byId('catalog-more').addEventListener('click', () => {
   catalogLimit += pageSize;
   renderCatalog();
@@ -693,6 +752,8 @@ window.addEventListener('message', ({ data }) => {
     byId('server-version').textContent = data.version;
   } else if (data.type === 'session') {
     signedIn = data.signedIn;
+    selectingSongs = false;
+    selectedSongs.clear();
     catalogItems = [];
     catalogCache.clear();
     byId('catalog-search').value = '';
@@ -703,6 +764,11 @@ window.addEventListener('message', ({ data }) => {
     ++request;
     showSection('recent', true);
   } else if (data.type === 'playlistChanged') {
+    if (selectingSongs && data.done && data.catalogKey === catalogKey()) {
+      selectingSongs = false;
+      selectedSongs.clear();
+      renderCatalog();
+    }
     for (const key of catalogCache.keys()) {
       if (key.startsWith('["music","playlists",')) catalogCache.delete(key);
     }

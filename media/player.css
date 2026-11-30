@@ -480,3 +480,6 @@ h2 {
   margin-inline-end: 2px;
   place-items: center;
 }
+
+#song-selection { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.song-select { width: 16px; height: 16px; margin-inline: 6px; }

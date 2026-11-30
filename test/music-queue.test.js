@@ -131,12 +131,13 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   await player.receive({ type: 'switch', serial: player.source.serial, index: 1 });
   assert.equal(player.source.book, 'Second');
 
-  await player.receive({ type: 'playlistAction', catalogKey: all.catalogKey, id: 1 });
+  await player.receive({ type: 'playlistAction', catalogKey: all.catalogKey, ids: [2, 1, 2] });
   pick = 1;
   await player.receive({ type: 'playlistAction', catalogKey: all.catalogKey, id: 3 });
   assert.deepEqual(playlistWrites, [
     { title: 'Commute', content_type: 'music' },
     '/playlists/2/tracks/1',
+    '/playlists/2/tracks/2',
     '/playlists/1/tracks/3',
   ]);
   assert.equal(messages.filter(message => message.type === 'playlistChanged').length, 2);

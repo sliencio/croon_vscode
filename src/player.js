@@ -83,6 +83,11 @@ function html(webview, media, origin, version) {
       </div>
       <button id="create-playlist" type="button" hidden>新建歌单</button>
       <input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者">
+      <div id="song-selection" hidden>
+        <button id="select-songs" type="button" aria-pressed="false">选择</button>
+        <button id="select-all-songs" type="button" hidden>全选</button>
+        <button id="add-selected-songs" type="button" hidden>添加到歌单</button>
+      </div>
       <p id="catalog-status" role="status"></p>
       <ul id="catalog-items" class="items"></ul>
       <button id="catalog-more" type="button" hidden>显示更多</button>
