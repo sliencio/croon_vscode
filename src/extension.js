@@ -79,35 +79,68 @@ async function activate(context) {
     }
   };
 
-  const openBook = run(async (bookId, section) => {
-    if (!api || !Number.isSafeInteger(bookId) || bookId < 1 || player.revealBook(bookId)) return;
+  const selectedSongs = new Map();
+  const openItem = run(async (id, section, contentType) => {
+    if (!api || !Number.isSafeInteger(id) || id < 1) return;
+    const music = contentType === 'music';
+    const song = music ? selectedSongs.get(id) : undefined;
+    if (music && !song) return;
+    const workId = music ? song.work_id : id;
+    if (player.revealBook(workId, song?.id)) return;
     await player.capture();
-    const [{ work, position }, chapters] = await withProgress('正在加载章节', () => Promise.all([
-      api.book(bookId), api.chapters(bookId),
-    ]));
-    if (!chapters.length) {
-      void vscode.window.showInformationMessage('这本书还没有可播放的章节。');
+    const [{ work, position }, tracks] = await withProgress(
+      music ? '正在加载歌曲' : '正在加载章节',
+      () => Promise.all([api.book(workId), music ? api.songs(workId) : api.chapters(workId)]),
+    );
+    const queue = music && song.album_key
+      ? tracks.filter((track) => track.album_key === song.album_key) : tracks;
+    const index = music ? queue.findIndex((track) => track.id === song.id) : resumeIndex(queue, position);
+    if (!queue.length || index < 0) {
+      void vscode.window.showInformationMessage(music ? '找不到这首歌曲，请刷新列表。' : '这本书还没有可播放的章节。');
       return;
     }
-    await player.open(api, work, chapters, resumeIndex(chapters, position), position, section === 'browse');
+    await player.open(api, work, queue, index, position, music || section === 'browse');
   });
+
+  function songItem(song, position) {
+    return {
+      id: song.id,
+      title: song.title || '未命名歌曲',
+      detail: [song.artist, song.album_title].filter(Boolean).join(' · '),
+      coverPath: song.cover_path,
+      coverId: song.track_cover ? song.id : song.work_id,
+      trackCover: song.track_cover,
+      position,
+    };
+  }
 
   let pendingCatalog;
   player.onCatalog = async (query) => {
-    const { request, section, libraryId } = query;
+    const { request, section, libraryId, contentType } = query;
     const session = api;
-    if (!session || !['browse', 'recent'].includes(section)) return;
+    if (!session || !['browse', 'recent'].includes(section) || !['audiobook', 'music'].includes(contentType)) return;
     pendingCatalog = query;
     try {
       let items;
       let libraries;
-      if (section === 'recent') {
+      let songs;
+      if (contentType === 'music') {
+        if (section === 'recent') {
+          const recent = (await session.recent('music')).filter(({ song }) => song);
+          songs = recent.map(({ song }) => song);
+          items = recent.map(({ song, position }) => songItem(song, position));
+        } else {
+          songs = await session.songs();
+          items = songs.map((song) => songItem(song));
+        }
+      } else if (section === 'recent') {
         items = (await session.recent()).map(({ work, position, chapter_ordinal: ordinal }) => ({
           id: work.id,
           title: work.title || '未命名书籍',
           detail: position.finished ? '已听完'
             : [ordinal ? `第 ${ordinal} 集` : '', seconds(position.offset_ms / 1000)].filter(Boolean).join(' · '),
           coverPath: work.cover_path,
+          position,
         }));
       } else {
         const [available, books] = await Promise.all([
@@ -124,16 +157,17 @@ async function activate(context) {
         }));
       }
       if (api === session && pendingCatalog === query) {
+        for (const song of songs || []) selectedSongs.set(song.id, song);
         const entries = player.setCatalogCovers(session, items);
-        player.post({ type: 'catalog', request, section, libraries, items: entries });
+        player.post({ type: 'catalog', request, section, contentType, libraries, items: entries });
       }
     } catch (error) {
       if (api === session && pendingCatalog === query) {
-        player.post({ type: 'catalog', request, section, error: error.message });
+        player.post({ type: 'catalog', request, section, contentType, error: error.message });
       }
     }
   };
-  player.onOpenBook = openBook;
+  player.onOpenItem = openItem;
   player.onAbout = async (request) => {
     const session = api;
     let version = '未连接服务器';
@@ -164,7 +198,7 @@ async function activate(context) {
       await player.invalidateCovers(api);
       pendingCatalog = undefined;
       player.post({ type: 'catalogInvalidated' });
-      void vscode.window.setStatusBarMessage('Croon · 书库、续听和封面将从服务器重新同步', 4000);
+      void vscode.window.setStatusBarMessage('Croon · 书库、曲库、播放记录和封面将从服务器重新同步', 4000);
     })),
     vscode.commands.registerCommand('croon.signIn', run(async () => {
       const session = await signIn(addressHint);
@@ -172,6 +206,7 @@ async function activate(context) {
         await player.capture();
         await context.secrets.store(sessionKey, JSON.stringify(session));
         player.clearPlayback();
+        selectedSongs.clear();
         addressHint = session.address;
         api = new CroonApi(addressHint, session);
         player.setSignedIn(true);
@@ -181,6 +216,7 @@ async function activate(context) {
     vscode.commands.registerCommand('croon.signOut', run(async () => {
       await player.capture();
       player.clearPlayback();
+      selectedSongs.clear();
       await context.secrets.delete(sessionKey);
       const session = api;
       api = undefined;

@@ -25,6 +25,9 @@ let lastReported = -1;
 let lastEnded = false;
 let signedIn = false;
 let section = 'recent';
+let activity;
+const contentType = byId('content-type');
+let bookLibrary = '';
 let sectionBeforeAbout = 'recent';
 let aboutRequest = 0;
 let request = 0;
@@ -119,12 +122,13 @@ function fetchCatalog() {
   catalogItems = cached || [];
   renderCatalog();
   if (!cached) byId('catalog-status').textContent = '正在加载…';
-  library.hidden = section !== 'browse' || library.options.length < 3;
-  send('catalog', { request: ++request, section, libraryId: library.value });
+  library.hidden = section !== 'browse' || contentType.value !== 'audiobook' || library.options.length < 3;
+  send('catalog', { request: ++request, section, contentType: contentType.value, libraryId: bookLibrary });
 }
 
 function catalogKey() {
-  return section === 'browse' ? 'browse:' + byId('library').value : 'recent';
+  return section + ':' + contentType.value + (section === 'browse' && contentType.value === 'audiobook'
+    ? ':' + bookLibrary : '');
 }
 
 function receiveCatalog(items) {
@@ -132,7 +136,10 @@ function receiveCatalog(items) {
   const unchanged = catalogItems.length === items.length && items.every((item, index) => {
     const previous = catalogItems[index];
     return item.id === previous.id && item.title === previous.title
-      && item.detail === previous.detail && item.cover === previous.cover;
+      && item.detail === previous.detail && item.cover === previous.cover
+      && item.position?.platform === previous.position?.platform
+      && item.position?.client_type === previous.position?.client_type
+      && item.position?.device_name === previous.position?.device_name;
   });
   catalogItems = items;
   if (!unchanged || !items.length) renderCatalog();
@@ -148,6 +155,46 @@ function matchingItems(kind, items) {
     (title + ' ' + detail).toLocaleLowerCase().includes(filter)) : items;
 }
 
+function playbackIcons(position) {
+  const platform = position.platform;
+  const desktopPaths = {
+    Windows: 'M3 5l8-1v7H3zm10-1 8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z',
+    Mac: 'M5 5h14v11H5zM2 18h20v2H2z',
+    Linux: 'M3 4h18v13h-8v2h4v2H7v-2h4v-2H3z',
+    Android: 'M6 9 4 5l1.5-1L8 8a9 9 0 0 1 8 0l2.5-4L20 5l-2 4a9 9 0 0 1 3 7v3H3v-3a9 9 0 0 1 3-7zM7 13v2h2v-2zm8 0v2h2v-2z',
+    Web: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-7 9a7 7 0 0 1 14 0zm0 2h14a7 7 0 0 1-14 0z',
+  };
+  const icons = document.createElement('span');
+  icons.className = 'playback-icons';
+  if (platform) {
+    const xml = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(xml, 'svg');
+    const path = document.createElementNS(xml, 'path');
+    const title = document.createElementNS(xml, 'title');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', platform);
+    title.textContent = position.device_name || platform;
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('fill-rule', 'evenodd');
+    path.setAttribute('d', Object.hasOwn(desktopPaths, platform) ? desktopPaths[platform]
+      : 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h10V5zm4 14v1h2v-1z');
+    svg.append(title, path);
+    icons.append(svg);
+  }
+
+  const clients = { croon: 'Croon', vscode: 'VS Code', jetbrains: 'JetBrains' };
+  const type = position.client_type || (position.device_name === 'VS Code' ? 'vscode' : '');
+  if (Object.hasOwn(clients, type)) {
+    const image = document.createElement('img');
+    image.src = document.querySelector('main').dataset[type + 'Icon'];
+    image.alt = clients[type];
+    image.title = clients[type];
+    icons.append(image);
+  }
+  return icons;
+}
+
 function renderItems(kind, items, onSelect) {
   const list = byId(kind + '-items');
   const fragment = document.createDocumentFragment();
@@ -161,7 +208,7 @@ function renderItems(kind, items, onSelect) {
     text.className = 'item-text';
     text.append(title);
     if (kind === 'catalog') {
-      button.className = 'book-item';
+      button.className = contentType.value === 'music' ? 'book-item song-item' : 'book-item';
       const cover = document.createElement('span');
       cover.className = 'book-cover';
       cover.setAttribute('aria-hidden', 'true');
@@ -182,6 +229,10 @@ function renderItems(kind, items, onSelect) {
       detail.textContent = item.detail;
       text.append(detail);
     }
+    if (item.position) {
+      const icons = playbackIcons(item.position);
+      if (icons.childElementCount) text.append(icons);
+    }
     if (kind === 'chapter' && item.id === source?.index) button.setAttribute('aria-current', 'true');
     button.addEventListener('click', () => onSelect(item.id));
     entry.append(button);
@@ -192,11 +243,12 @@ function renderItems(kind, items, onSelect) {
 
 function renderCatalog() {
   const matches = matchingItems('catalog', catalogItems);
-  renderItems('catalog', matches.slice(0, catalogLimit), (id) => send('openBook', { id, section }));
+  renderItems('catalog', matches.slice(0, catalogLimit), (id) => send('openItem', { id, section, contentType: contentType.value }));
   byId('catalog-more').hidden = matches.length <= catalogLimit;
   byId('catalog-status').textContent = matches.length ? ''
     : byId('catalog-search').value.trim() ? '没有匹配的结果。'
-      : section === 'recent' ? '还没有收听记录。' : '当前媒体库没有书籍。';
+      : section === 'recent' ? '还没有播放记录。'
+        : contentType.value === 'music' ? '曲库中没有歌曲。' : '当前媒体库没有书籍。';
 }
 
 function renderChapters(locateCurrent = false) {
@@ -209,7 +261,7 @@ function renderChapters(locateCurrent = false) {
   const list = byId('chapter-items');
   const restoreFocus = list.contains(document.activeElement);
   renderItems('chapter', matches.slice(start, start + pageSize), switchChapter);
-  byId('chapter-status').textContent = matches.length ? '' : '没有匹配的章节。';
+  byId('chapter-status').textContent = matches.length ? '' : source?.music ? '没有匹配的歌曲。' : '没有匹配的章节。';
   byId('chapter-pages').hidden = pageCount <= 1;
   byId('chapter-page-number').value = `${chapterPage + 1} / ${pageCount}`;
   byId('chapter-previous-page').disabled = chapterPage === 0;
@@ -237,14 +289,35 @@ function toggleChapters(show) {
   }
 }
 
+function startActivity() {
+  activity ??= { startedAt: new Date(), elapsed: 0, lastSent: 0 };
+  activity.since ??= performance.now();
+}
+
+function stopActivity() {
+  if (activity?.since === undefined) return;
+  activity.elapsed += performance.now() - activity.since;
+  activity.since = undefined;
+  activity.touchedAt = new Date();
+}
+
 function save({ started = false, ended = audio.ended } = {}) {
   if (!auditioned || !ready || failed) return;
   const total = duration();
   const elapsed = total > 0 ? (ended ? total : Math.min(total, current())) : current();
-  if (!started && elapsed === lastReported && ended === lastEnded) return;
+  const playing = activity?.since !== undefined;
+  const listenedMs = activity ? Math.floor(activity.elapsed + (playing ? performance.now() - activity.since : 0)) : 0;
+  const update = listenedMs > (activity?.lastSent || 0);
+  if (!started && !update && elapsed === lastReported && ended === lastEnded) return;
   lastReported = elapsed;
   lastEnded = ended;
-  send('progress', { position: elapsed, ended });
+  const snapshot = update ? {
+    startedAt: activity.startedAt.toISOString(),
+    touchedAt: new Date(Math.max(activity.startedAt, playing ? Date.now() : activity.touchedAt)).toISOString(),
+    listenedMs,
+  } : undefined;
+  if (update) activity.lastSent = listenedMs;
+  send('progress', { position: elapsed, ended, activity: snapshot });
 }
 
 async function tryPlay() {
@@ -264,6 +337,7 @@ function load(message) {
   audio.pause();
   const newBook = source?.bookId !== message.bookId;
   const newChapter = source?.index !== message.index;
+  activity = undefined;
   source = message;
   if (newBook) showSection('playback');
   ready = false;
@@ -276,7 +350,21 @@ function load(message) {
   byId('book').textContent = source.book;
   byId('author').textContent = source.author;
   byId('author').hidden = !source.author;
-  byId('chapter-number').textContent = `第 ${source.index + 1} 集 · 共 ${source.count} 集`;
+  byId('chapter-number').textContent = source.music
+    ? `第 ${source.index + 1} 首 · 共 ${source.count} 首`
+    : `第 ${source.index + 1} 集 · 共 ${source.count} 集`;
+  for (const [id, label] of [
+    ['chapters', source.music ? '播放队列' : '选章'],
+    ['previous', source.music ? '上一首' : '上一章'],
+    ['next', source.music ? '下一首' : '下一章'],
+  ]) {
+    byId(id).title = label;
+    byId(id).setAttribute('aria-label', label);
+  }
+  const chapterSearch = source.music ? '搜索歌曲' : '搜索集数';
+  byId('chapter-search').placeholder = chapterSearch;
+  byId('chapter-search').setAttribute('aria-label', chapterSearch);
+  byId('chapter-scroll').setAttribute('aria-label', source.music ? '播放队列' : '章节列表');
   byId('previous').disabled = source.index === 0;
   byId('next').disabled = source.index + 1 >= source.count;
   if (newChapter && !byId('chapter-list').hidden) renderChapters(true);
@@ -289,6 +377,7 @@ function load(message) {
 
 function changeSource(type, nextPosition, autoplay) {
   if (!source || changing) return;
+  stopActivity();
   save();
   changing = true;
   audio.pause();
@@ -298,6 +387,7 @@ function changeSource(type, nextPosition, autoplay) {
 
 function switchChapter(index) {
   if (!source || changing || index < 0 || index >= source.count || index === source.index) return;
+  stopActivity();
   save({ ended: audio.ended });
   changing = true;
   audio.pause();
@@ -335,6 +425,7 @@ audio.addEventListener('play', () => {
 audio.addEventListener('playing', () => {
   if (!ready || changing) return;
   auditioned = true;
+  startActivity();
   status.textContent = source.transcode
     ? (seekable() ? '转码播放' : '转码播放中，转完后可拖动')
     : '';
@@ -345,20 +436,29 @@ audio.addEventListener('playing', () => {
   render();
 });
 audio.addEventListener('pause', () => {
+  if (audio.paused) stopActivity();
   if (!changing && audio.paused && !audio.ended) save();
   render();
 });
-audio.addEventListener('seeked', () => save());
+audio.addEventListener('seeking', stopActivity);
+audio.addEventListener('seeked', () => {
+  if (auditioned && !changing && !audio.paused && !audio.ended && audio.readyState >= audio.HAVE_FUTURE_DATA) {
+    startActivity();
+  }
+  save();
+});
 audio.addEventListener('timeupdate', render);
 audio.addEventListener('durationchange', render);
 audio.addEventListener('waiting', () => {
+  stopActivity();
   if (ready && !changing && !audio.paused) status.textContent = '正在缓冲…';
 });
 audio.addEventListener('ended', () => {
   if (!source || changing || !audio.ended) return;
+  stopActivity();
   save({ ended: true });
   if (source.index + 1 < source.count) switchChapter(source.index + 1);
-  else status.textContent = '已播到最后一集。';
+  else status.textContent = source.music ? '队列播放完毕。' : '已播到最后一集。';
   render();
 });
 audio.addEventListener('error', () => {
@@ -375,7 +475,17 @@ byId('about-back').addEventListener('click', () => {
   byId(signedIn ? sectionBeforeAbout : 'sign-in').focus({ preventScroll: true });
 });
 byId('refresh').addEventListener('click', fetchCatalog);
-byId('library').addEventListener('change', fetchCatalog);
+byId('library').addEventListener('change', (event) => {
+  bookLibrary = event.target.value;
+  fetchCatalog();
+});
+contentType.addEventListener('change', () => {
+  const search = byId('catalog-search');
+  search.value = '';
+  search.placeholder = contentType.value === 'music' ? '搜索歌曲、歌手或专辑' : '搜索书名、作者或演播者';
+  search.setAttribute('aria-label', search.placeholder);
+  fetchCatalog();
+});
 byId('catalog-search').addEventListener('input', () => {
   catalogLimit = pageSize;
   renderCatalog();
@@ -446,6 +556,7 @@ window.addEventListener('message', ({ data }) => {
     catalogCache.clear();
     byId('catalog-search').value = '';
     byId('library').replaceChildren();
+    bookLibrary = '';
     ++request;
     showSection('recent', true);
   } else if (data.type === 'catalogInvalidated') {
@@ -453,17 +564,18 @@ window.addEventListener('message', ({ data }) => {
     catalogCache.clear();
     catalogItems = [];
     if (section === 'browse' || section === 'recent') fetchCatalog();
-  } else if (data.type === 'catalog' && data.request === request && data.section === section) {
+  } else if (data.type === 'catalog' && data.request === request && data.section === section && data.contentType === contentType.value) {
     if (data.error) {
       byId('catalog-status').textContent = data.error;
       return;
     }
     const library = byId('library');
     if (data.libraries) {
-      const selected = library.value;
+      const selected = bookLibrary;
       library.replaceChildren(new Option('全部媒体库', ''),
         ...data.libraries.map(({ id, name }) => new Option(name, id)));
       library.value = data.libraries.some(({ id }) => String(id) === selected) ? selected : '';
+      bookLibrary = library.value;
       library.hidden = data.libraries.length < 2;
     }
     receiveCatalog(data.items || []);
@@ -474,6 +586,7 @@ window.addEventListener('message', ({ data }) => {
     toggleChapters(false);
   } else if (data.type === 'reset') {
     source = undefined;
+    activity = undefined;
     ready = false;
     audio.removeAttribute('src');
     audio.load();
@@ -499,4 +612,7 @@ window.addEventListener('message', ({ data }) => {
 setInterval(() => {
   if (!audio.paused && !changing) save();
 }, 10000);
-send('ready');
+const uiPlatform = navigator.userAgentData?.platform || navigator.platform || '';
+const platform = /^win/i.test(uiPlatform) ? 'Windows' : /^mac/i.test(uiPlatform) ? 'Mac'
+  : /^linux/i.test(uiPlatform) ? 'Linux' : undefined;
+send('ready', { platform });

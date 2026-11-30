@@ -127,14 +127,24 @@ class CroonApi {
   async books(libraryId) {
     const query = new URLSearchParams({ content_type: 'audiobook', limit: '200' });
     if (libraryId) query.set('source_id', libraryId);
-    const books = [];
-    while (books.length <= 1_048_576) {
-      query.set('offset', books.length);
-      const { works, total } = await this.json('/works?' + query);
-      books.push(...works);
-      if (!works.length || books.length >= total) return books;
+    return this.listAll('/works', 'works', query);
+  }
+
+  songs(albumId) {
+    const query = new URLSearchParams({ limit: '200' });
+    if (albumId) query.set('album_id', albumId);
+    return this.listAll('/music/songs', 'songs', query);
+  }
+
+  async listAll(path, key, query) {
+    const items = [];
+    while (items.length <= 1_048_576) {
+      query.set('offset', items.length);
+      const { [key]: page, total } = await this.json(path + '?' + query);
+      items.push(...page);
+      if (!page.length || items.length >= total) return items;
     }
-    throw new Error('书库作品数量超过服务端的分页范围。请选择单个媒体库。');
+    throw new Error('媒体数量超过服务端的分页范围。');
   }
 
   book(id) {
@@ -146,8 +156,9 @@ class CroonApi {
     return tracks;
   }
 
-  async recent() {
-    const { items } = await this.json('/recent?content_type=audiobook&limit=100');
+  async recent(contentType = 'audiobook') {
+    const query = new URLSearchParams({ content_type: contentType, limit: '100' });
+    const { items } = await this.json('/recent?' + query);
     return items;
   }
 
@@ -156,17 +167,29 @@ class CroonApi {
     return typeof about?.version === 'string' ? about.version.trim() : '';
   }
 
-  saveProgress(bookId, position) {
-    return this.json('/works/' + segment(bookId) + '/position', {
+  playbackDevice(platform) {
+    return { client_type: 'vscode', platform: platform || {
+      win32: 'Windows', darwin: 'Mac', linux: 'Linux',
+    }[process.platform] };
+  }
+
+  saveProgress(workId, position, platform) {
+    return this.json('/works/' + segment(workId) + '/position', {
       method: 'PUT',
-      body: { ...position, device_name: 'VS Code', platform: {
-        win32: 'Windows', darwin: 'Mac', linux: 'Linux',
-      }[process.platform] },
+      body: { ...position, ...this.playbackDevice(platform) },
     });
   }
 
-  cover(bookId, signal) {
-    return this.request('/works/' + segment(bookId) + '/cover', { signal });
+  saveActivity(eventId, activity, platform) {
+    return this.json('/history/activity/' + segment(eventId), {
+      method: 'PUT',
+      body: { ...activity, ...this.playbackDevice(platform) },
+    });
+  }
+
+  cover(id, signal, trackCover = false) {
+    const path = trackCover ? '/tracks/' : '/works/';
+    return this.request(path + segment(id) + '/cover', { signal });
   }
 
   stream(chapterId, transcode, range, signal, start = 0) {

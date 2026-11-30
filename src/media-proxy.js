@@ -111,11 +111,12 @@ class MediaProxy {
       };
     }
     const { prefix, paths } = this.covers;
-    return items.map(({ coverPath, ...item }) => {
+    return items.map(({ coverPath, coverId, trackCover = false, ...item }) => {
       if (typeof coverPath !== 'string' || !coverPath.trim()) return item;
-      const key = cacheKey([api.address, api.userId || api.token, item.id, coverPath]);
+      const id = coverId ?? item.id;
+      const key = cacheKey([api.address, api.userId || api.token, trackCover ? `track:${id}` : id, coverPath]);
       const path = prefix + key;
-      paths.set(path, { key, id: item.id });
+      paths.set(path, { key, id, trackCover });
       return { ...item, cover: this.origin + path };
     });
   }
@@ -249,7 +250,7 @@ class MediaProxy {
     if (cached) return cached;
 
     const signal = AbortSignal.any([catalog.abort.signal, AbortSignal.timeout(12000)]);
-    const upstream = await catalog.api.cover(cover.id, signal);
+    const upstream = await catalog.api.cover(cover.id, signal, cover.trackCover);
     const type = upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     const length = Number(upstream.headers.get('content-length'));
     if (!upstream.ok || !upstream.body || length > maxCoverSize || !coverType.test(type || '')) {

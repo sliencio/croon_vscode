@@ -37,19 +37,19 @@ function html(webview, media, origin, version) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src ${origin}; img-src ${origin}; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src ${origin}; img-src ${origin} ${webview.cspSource}; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
   <link href="${resource('player.css')}" rel="stylesheet">
   <title>Croon 播放器</title>
 </head>
 <body>
-  <main class="player">
+  <main class="player" data-croon-icon="${resource('croon-icon.png')}" data-vscode-icon="${resource('vscode.svg')}" data-jetbrains-icon="${resource('jetbrains.svg')}">
     <section id="signed-out" hidden>
-      <p>登录 Croon 后即可浏览书库和同步收听进度。</p>
+      <p>登录 Croon 后即可听书、听音乐并同步播放记录。</p>
       <button class="primary" id="sign-in" type="button">登录 Croon</button>
     </section>
     <nav id="navigation" aria-label="Croon" hidden>
-      <button id="browse" type="button">书库</button>
-      <button id="recent" type="button">续听</button>
+      <button id="browse" type="button">媒体库</button>
+      <button id="recent" type="button">最近播放</button>
       <button id="playback" type="button">播放器</button>
     </nav>
     <section id="about" aria-labelledby="about-title" hidden>
@@ -62,8 +62,12 @@ function html(webview, media, origin, version) {
         <div><dt>服务器版本</dt><dd id="server-version" aria-live="polite"></dd></div>
       </dl>
     </section>
-    <section id="catalog" aria-label="书库与收听记录" hidden>
+    <section id="catalog" aria-label="媒体库与播放记录" hidden>
       <div class="catalog-controls">
+        <select id="content-type" aria-label="媒体类型">
+          <option value="audiobook">有声书</option>
+          <option value="music">音乐</option>
+        </select>
         <select id="library" aria-label="媒体库" hidden></select>
         <button id="refresh" type="button">刷新</button>
       </div>
@@ -72,7 +76,7 @@ function html(webview, media, origin, version) {
       <ul id="catalog-items" class="items"></ul>
       <button id="catalog-more" type="button" hidden>显示更多</button>
     </section>
-    <p id="no-playback" hidden>从书库或续听记录选择一本书。</p>
+    <p id="no-playback" hidden>从媒体库或最近播放选择要播放的内容。</p>
     <section id="now-playing" aria-labelledby="book" hidden>
       <header>
         <h1 id="book"></h1>
@@ -144,8 +148,9 @@ class Player {
     this.postSection();
   }
 
-  revealBook(bookId) {
-    if (this.book?.id !== bookId || this.syncState?.conflicted) return false;
+  revealBook(bookId, trackId) {
+    if (this.book?.id !== bookId || this.syncState?.conflicted ||
+        (trackId !== undefined && this.chapters?.[this.index]?.id !== trackId)) return false;
     void this.reveal('playback');
     return true;
   }
@@ -190,10 +195,14 @@ class Player {
     this.loadChapter(index, autoplay);
   }
 
+  get music() {
+    return this.book?.content_type === 'music';
+  }
+
   loadChapter(index, autoplay = true) {
     const chapter = this.chapters?.[index];
     if (!chapter) return;
-    const position = this.progress?.track_id === chapter.id && !this.progress.finished
+    const position = !this.music && this.progress?.track_id === chapter.id && !this.progress.finished
       ? this.progress.offset_ms / 1000 : 0;
     const duration = chapter.duration_ms / 1000;
     this.index = index;
@@ -206,13 +215,16 @@ class Player {
     // 转码流直接从断点开始转，避免续听时还要从第 0 秒开始等。
     const offset = transcode ? Math.max(0, Math.floor(position)) : 0;
     const url = this.proxy.source(this.api, chapter.id, transcode, offset);
+    this.activityId = randomBytes(16).toString('hex');
     this.source = {
       type: 'load',
       serial,
       url,
       bookId: this.book.id,
-      book: this.book.title || '未命名书籍',
-      author: [this.book.author, this.book.narrator].filter(Boolean).join(' · '),
+      book: this.music ? chapter.title || '未命名歌曲' : this.book.title || '未命名书籍',
+      author: (this.music ? [chapter.artist, chapter.album_title] : [this.book.author, this.book.narrator])
+        .filter(Boolean).join(' · '),
+      music: this.music,
       index: this.index,
       count: this.chapters.length,
       transcode,
@@ -256,7 +268,7 @@ class Player {
     if (!this.chapters) return;
     this.post({ type: 'chapters', items: this.chapters.map((chapter, index) => ({
       id: index,
-      title: `第 ${index + 1} 集`,
+      title: this.music ? chapter.title || `第 ${index + 1} 首` : `第 ${index + 1} 集`,
       detail: chapter.duration_ms > 0 ? seconds(chapter.duration_ms / 1000) : '',
     })) });
   }
@@ -266,6 +278,7 @@ class Player {
     if (!view || !message) return;
     switch (message.type) {
       case 'ready':
+        this.platform = ['Windows', 'Mac', 'Linux'].includes(message.platform) ? message.platform : undefined;
         this.ready = true;
         this.post({
           type: 'preferences', ...this.context.globalState.get('croon.playback'),
@@ -292,8 +305,8 @@ class Player {
       case 'about':
         await this.onAbout(message.request);
         return;
-      case 'openBook':
-        await this.onOpenBook(message.id, message.section);
+      case 'openItem':
+        await this.onOpenItem(message.id, message.section, message.contentType);
         return;
     }
     const source = this.source;
@@ -318,6 +331,7 @@ class Player {
       this.loadSource(message.type === 'audioError', position, message.autoplay === true, duration);
     } else if (message.type === 'progress') {
       this.saveProgress(message, view);
+      this.saveActivity(message);
     }
   }
 
@@ -327,25 +341,56 @@ class Player {
     if (!Number.isSafeInteger(offset) || offset < 0 || sync.conflicted) return;
     const api = this.api;
     const bookId = this.book.id;
-    const next = message.ended === true ? this.chapters[this.index + 1] : undefined;
+    const next = !this.music && message.ended === true ? this.chapters[this.index + 1] : undefined;
     const payload = {
       track_id: (next || this.chapters[this.index]).id,
       offset_ms: next ? 0 : offset,
-      finished: message.ended === true && !next,
+      finished: !this.music && message.ended === true && !next,
     };
     this.progress = payload;
 
+    const music = this.music;
+    const platform = this.platform;
     this.writes = this.writes.then(async () => {
       if (sync.conflicted) return;
       let warning = '';
       try {
-        const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision });
+        const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision }, platform);
         sync.revision = saved.revision;
       } catch (error) {
-        if (error.status === 409) sync.conflicted = true;
-        warning = `进度同步失败 · ${error.message}`;
+        if (error.status === 409 && music) {
+          try {
+            const { position } = await api.book(bookId);
+            sync.revision = position?.revision ?? 0;
+            const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision }, platform);
+            sync.revision = saved.revision;
+            error = undefined;
+          } catch (retryError) {
+            error = retryError;
+          }
+        } else if (error.status === 409) {
+          sync.conflicted = true;
+        }
+        if (error) warning = `进度同步失败 · ${error.message}`;
       }
       if (this.view === view && this.syncState === sync) this.post({ type: 'sync', warning });
+    });
+  }
+
+  saveActivity({ position, activity }) {
+    if (!Number.isFinite(position) || position < 0 || !activity ||
+        !Number.isSafeInteger(activity.listenedMs) || activity.listenedMs < 1) return;
+    const { api, activityId, platform } = this;
+    const snapshot = {
+      work_id: this.book.id,
+      track_id: this.chapters[this.index].id,
+      started_at: activity.startedAt,
+      touched_at: activity.touchedAt,
+      listened_ms: activity.listenedMs,
+      offset_ms: Math.round(position * 1000),
+    };
+    this.writes = this.writes.then(() => api.saveActivity(activityId, snapshot, platform)).catch(() => {
+      // Position sync still works with servers that lack the activity endpoint.
     });
   }
 

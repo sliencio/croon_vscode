@@ -36,13 +36,15 @@ test('服务端版本、封面和转码请求使用当前路由，保留代理�
     const api = new CroonApi('https://example.com/croon', { token: 'token', userId: 1 });
     assert.equal(await api.serverVersion(), '0.1.19');
     await api.cover(2);
-    await api.stream(3, true, 'bytes=10-20');
+    await api.cover(3, undefined, true);
+    await api.stream(3, true, 'bytes=10-20', undefined, 12);
     assert.equal(calls[0].url, 'https://example.com/croon/about');
     assert.equal(calls[0].options.headers.get('authorization'), null);
     assert.equal(calls[1].url, 'https://example.com/croon/works/2/cover');
     assert.equal(calls[1].options.headers.get('authorization'), 'Bearer token');
-    assert.equal(calls[2].url, 'https://example.com/croon/tracks/3/transcode');
-    assert.equal(calls[2].options.headers.get('range'), 'bytes=10-20');
+    assert.equal(calls[2].url, 'https://example.com/croon/tracks/3/cover');
+    assert.equal(calls[3].url, 'https://example.com/croon/tracks/3/transcode?format=mp3&stream=1&start=12');
+    assert.equal(calls[3].options.headers.get('range'), 'bytes=10-20');
   } finally {
     global.fetch = original;
   }
@@ -88,6 +90,8 @@ test('登录使用设备令牌，进度和音频并发遇到过期令牌只续�
   assert.equal(writes.length, 1);
   assert.equal(writes[0].offset_ms, 12500);
   assert.equal(writes[0].revision, 5);
+  assert.equal(writes[0].client_type, 'vscode');
+  assert.equal(writes[0].device_name, undefined);
 });
 
 test('有声书列表按媒体源获取后续分页', async (t) => {
@@ -157,4 +161,34 @@ test('音频代理转发通用二进制流和 Range，拒绝音源的 HTML 页�
   assert.equal(invalid.status, 502);
   assert.match(proxy.audioFailure.message, /不是可播放的音频/);
   assert.equal(proxy.audioFailure.tryTranscode, true);
+});
+
+test('歌曲分页、最近播放和详细活动使用各自的服务端接口', async (t) => {
+  const song = { id: 21, work_id: 3, title: 'Set Fire to the Rain' };
+  const offsets = [];
+  const event = 'c0de'.repeat(8);
+  t.mock.method(global, 'fetch', async (url, options) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/music/songs') {
+      assert.equal(searchParams.get('album_id'), '3');
+      const offset = Number(searchParams.get('offset'));
+      offsets.push(offset);
+      return Response.json({ songs: [{ ...song, id: song.id + offset }], total: 2 });
+    }
+    if (pathname === '/recent') {
+      assert.equal(searchParams.get('content_type'), 'music');
+      return Response.json({ items: [{ song }] });
+    }
+    assert.equal(pathname, '/history/activity/' + event);
+    assert.equal(options.method, 'PUT');
+    assert.deepEqual(JSON.parse(options.body), {
+      work_id: 3, track_id: 21, listened_ms: 100, platform: 'Mac', client_type: 'vscode',
+    });
+    return new Response(null, { status: 204 });
+  });
+  const api = new CroonApi('https://example.com', { token: 'token' });
+  assert.deepEqual(await api.songs(3), [song, { ...song, id: 22 }]);
+  assert.deepEqual(offsets, [0, 1]);
+  assert.deepEqual(await api.recent('music'), [{ song }]);
+  await api.saveActivity(event, { work_id: 3, track_id: 21, listened_ms: 100 }, 'Mac');
 });

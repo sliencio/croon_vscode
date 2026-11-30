@@ -378,3 +378,21 @@ h2 {
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.song-item .book-cover {
+  height: 32px;
+}
+
+.playback-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.playback-icons svg,
+.playback-icons img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}

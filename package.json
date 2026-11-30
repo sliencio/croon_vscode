@@ -1,7 +1,7 @@
 {
   "name": "croon-vscode",
   "displayName": "Croon",
-  "description": "在 VS Code 中浏览 Croon 书库、听书并同步收听进度。",
+  "description": "在 VS Code 中听有声书和音乐，并同步播放记录。",
   "version": "0.3.3",
   "publisher": "sliencio",
   "icon": "media/croon-icon.png",
@@ -81,11 +81,11 @@
       },
       {
         "command": "croon.browse",
-        "title": "Croon: 浏览书库"
+        "title": "Croon: 浏览媒体库"
       },
       {
         "command": "croon.recent",
-        "title": "Croon: 继续收听"
+        "title": "Croon: 最近播放"
       },
       {
         "command": "croon.player",
