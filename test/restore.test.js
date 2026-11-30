@@ -91,7 +91,7 @@ test('登录使用设备令牌，进度和音频并发遇到过期令牌只续�
   assert.equal(writes[0].offset_ms, 12500);
   assert.equal(writes[0].revision, 5);
   assert.equal(writes[0].client_type, 'vscode');
-  assert.equal(writes[0].device_name, undefined);
+  assert.equal(writes[0].device_name, 'VS Code');
 });
 
 test('有声书列表按媒体源获取后续分页', async (t) => {
@@ -187,7 +187,7 @@ test('歌曲分页、歌词、最近播放和详细活动使用各自的服务�
     assert.equal(pathname, '/history/activity/' + event);
     assert.equal(options.method, 'PUT');
     assert.deepEqual(JSON.parse(options.body), {
-      work_id: 3, track_id: 21, listened_ms: 100, platform: 'Mac', client_type: 'vscode',
+      work_id: 3, track_id: 21, listened_ms: 100, platform: 'Mac', client_type: 'vscode', device_name: 'VS Code',
     });
     return new Response(null, { status: 204 });
   });

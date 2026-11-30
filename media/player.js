@@ -252,41 +252,52 @@ function matchingItems(kind, items) {
 }
 
 function playbackIcons(position) {
-  const platform = position.platform;
-  const desktopPaths = {
-    Windows: 'M3 5l8-1v7H3zm10-1 8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z',
-    Mac: 'M5 5h14v11H5zM2 18h20v2H2z',
-    Linux: 'M3 4h18v13h-8v2h4v2H7v-2h4v-2H3z',
-    Android: 'M6 9 4 5l1.5-1L8 8a9 9 0 0 1 8 0l2.5-4L20 5l-2 4a9 9 0 0 1 3 7v3H3v-3a9 9 0 0 1 3-7zM7 13v2h2v-2zm8 0v2h2v-2z',
-    Web: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-7 9a7 7 0 0 1 14 0zm0 2h14a7 7 0 0 1-14 0z',
+  const platform = position.platform?.trim() || '';
+  const name = position.device_name?.trim() || '';
+  const explicit = position.client_type?.trim().toLowerCase();
+  const legacyVSCode = name.toLowerCase() === 'vs code';
+  const type = explicit || (legacyVSCode ? 'vscode' : '');
+  const paths = {
+    windows: 'M3 5l8-1v7H3zm10-1 8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z',
+    mac: 'M5 5h14v11H5zM2 18h20v2H2z',
+    linux: 'M3 4h18v13h-8v2h4v2H7v-2h4v-2H3z',
+    android: 'M6 9 4 5l1.5-1L8 8a9 9 0 0 1 8 0l2.5-4L20 5l-2 4a9 9 0 0 1 3 7v3H3v-3a9 9 0 0 1 3-7zM7 13v2h2v-2zm8 0v2h2v-2z',
+    web: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-7 9a7 7 0 0 1 14 0zm0 2h14a7 7 0 0 1-14 0z',
   };
   const icons = document.createElement('span');
   icons.className = 'playback-icons';
-  if (platform) {
+
+  function glyph(label, drawing) {
     const xml = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(xml, 'svg');
     const path = document.createElementNS(xml, 'path');
     const title = document.createElementNS(xml, 'title');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', platform);
-    title.textContent = position.device_name || platform;
+    svg.setAttribute('aria-label', label);
+    title.textContent = label;
     path.setAttribute('fill', 'currentColor');
     path.setAttribute('fill-rule', 'evenodd');
-    path.setAttribute('d', Object.hasOwn(desktopPaths, platform) ? desktopPaths[platform]
-      : 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h10V5zm4 14v1h2v-1z');
+    path.setAttribute('d', drawing);
     svg.append(title, path);
-    icons.append(svg);
+    return svg;
   }
 
+  const phone = 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h10V5zm4 14v1h2v-1z';
+  const key = platform.toLowerCase();
+  const deviceLabel = [platform, legacyVSCode && type === 'vscode' ? '' : name].filter(Boolean).join(' · ');
+  icons.append(glyph(deviceLabel || '未知设备',
+    Object.hasOwn(paths, key) ? paths[key] : /^(iphone|ipad|ios|harmonyos)$/.test(key) ? phone : paths.linux));
+
   const clients = { croon: 'Croon', vscode: 'VS Code', jetbrains: 'JetBrains' };
-  const type = position.client_type || (position.device_name === 'VS Code' ? 'vscode' : '');
   if (Object.hasOwn(clients, type)) {
     const image = document.createElement('img');
     image.src = document.querySelector('main').dataset[type + 'Icon'];
     image.alt = clients[type];
     image.title = clients[type];
     icons.append(image);
+  } else {
+    icons.append(glyph('未知播放应用', 'M4 4h7v7H4zm9 0h7v7h-7zm-9 9h7v7H4zm9 0h7v7h-7z'));
   }
   return icons;
 }
@@ -325,10 +336,7 @@ function renderItems(kind, items, onSelect) {
       detail.textContent = item.detail;
       text.append(detail);
     }
-    if (item.position) {
-      const icons = playbackIcons(item.position);
-      if (icons.childElementCount) text.append(icons);
-    }
+    if (kind === 'catalog' && section === 'recent') text.append(playbackIcons(item.position || {}));
     if (kind === 'chapter' && item.id === source?.index) button.setAttribute('aria-current', 'true');
     button.addEventListener('click', () => onSelect(item));
     entry.append(button);

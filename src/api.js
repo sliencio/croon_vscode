@@ -191,7 +191,8 @@ class CroonApi {
   }
 
   playbackDevice(platform) {
-    return { client_type: 'vscode', platform: platform || {
+    // Croon Server versions before client_type stored this marker as the device name.
+    return { client_type: 'vscode', device_name: 'VS Code', platform: platform || {
       win32: 'Windows', darwin: 'Mac', linux: 'Linux',
     }[process.platform] };
   }
