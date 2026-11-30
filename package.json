@@ -15,6 +15,7 @@
     "ui"
   ],
   "main": "./src/extension.js",
+  "activationEvents": [],
   "repository": {
     "type": "git",
     "url": "https://github.com/sliencio/croon_vscode.git"
