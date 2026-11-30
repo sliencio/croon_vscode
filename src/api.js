@@ -172,7 +172,12 @@ class CroonApi {
   stream(chapterId, transcode, range, signal) {
     const headers = { 'accept-encoding': 'identity', 'accept-language': 'en' };
     if (range) headers.range = range;
-    return this.request('/tracks/' + segment(chapterId) + (transcode ? '/transcode' : '/audio'), { headers, signal });
+    // 插件跑在 VS Code 自己的 Electron 里，那份精简 ffmpeg.dll 没有 AAC 解码器，
+    // 所以要服务端转成 MP3 —— 它的 mp3 解码器是有的。
+    const target = transcode
+      ? '/tracks/' + segment(chapterId) + '/transcode?format=mp3'
+      : '/tracks/' + segment(chapterId) + '/audio';
+    return this.request(target, { headers, signal });
   }
 }
 

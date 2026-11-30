@@ -303,7 +303,7 @@ class Player {
       if (message.type === 'audioError' && (source.transcode || (failure && !failure.tryTranscode))) {
         const browserError = message.mediaError === 2
           ? 'VS Code 在加载转码音频时连接中断，请重试。'
-          : 'VS Code 无法解码服务端返回的 AAC 音频。';
+          : 'VS Code 无法解码服务端返回的音频，请更新插件或检查服务端版本。';
         this.post({
           type: 'audioError', serial: source.serial,
           message: failure?.message || browserError,

@@ -272,7 +272,7 @@ function load(message) {
   byId('previous').disabled = source.index === 0;
   byId('next').disabled = source.index + 1 >= source.count;
   if (newChapter && !byId('chapter-list').hidden) renderChapters(true);
-  status.textContent = source.transcode ? '正在加载 AAC 转码音频…' : '正在加载音频…';
+  status.textContent = source.transcode ? '正在加载转码音频…' : '正在加载音频…';
   audio.src = source.url;
   audio.load();
   changing = false;
@@ -311,7 +311,7 @@ audio.addEventListener('loadedmetadata', () => {
     audio.currentTime = end ? Math.min(source.position, Math.max(0, end - 0.1)) : source.position;
   }
   ready = true;
-  status.textContent = source.transcode ? 'AAC 转码播放' : '';
+  status.textContent = source.transcode ? '转码播放' : '';
   if (source.autoplay) void tryPlay();
   render();
 });
@@ -323,7 +323,7 @@ audio.addEventListener('play', () => {
 audio.addEventListener('playing', () => {
   if (!ready || changing) return;
   auditioned = true;
-  status.textContent = source.transcode ? 'AAC 转码播放' : '';
+  status.textContent = source.transcode ? '转码播放' : '';
   if (startPending) {
     startPending = false;
     save({ started: true });
