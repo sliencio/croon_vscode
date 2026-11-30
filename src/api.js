@@ -4,6 +4,7 @@ class ApiError extends Error {
       401: '登录信息无效或已过期，请重新登录。',
       403: '当前账号没有访问权限。',
       404: '服务端找不到请求的内容，请检查服务器地址或刷新书库。',
+      409: '其他设备已更新收听进度。请从书库或续听重新打开这本书。',
       429: '请求过于频繁，请稍后重试。',
     }[status] || `Croon 服务端返回 HTTP ${status}。`);
     this.status = status;
@@ -24,35 +25,54 @@ function segment(value) {
 }
 
 class CroonApi {
-  constructor(address, token, userId) {
+  constructor(address, { token, userId, rememberToken, serverId } = {}) {
     this.address = serverAddress(address);
     this.token = token;
     this.userId = userId;
+    this.rememberToken = rememberToken;
+    this.serverId = serverId;
   }
 
-  async json(path, { body, notFound } = {}) {
+  async request(path, options, authenticated = true) {
+    const token = this.token;
+    const send = () => {
+      const headers = new Headers(options.headers);
+      if (authenticated && this.token) headers.set('authorization', `Bearer ${this.token}`);
+      return fetch(this.address + path, { ...options, headers, redirect: 'manual' });
+    };
+    const response = await send();
+    if (!authenticated || response.status !== 401 || !this.rememberToken) return response;
+    await response.body?.cancel();
+    if (token === this.token) {
+      this.refreshing ||= this.restoreSession().finally(() => { this.refreshing = undefined; });
+      await this.refreshing;
+    }
+    return send();
+  }
+
+  async json(path, { body, method = body === undefined ? 'GET' : 'POST', authenticated = true } = {}) {
     const headers = { accept: 'application/json' };
-    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    headers['accept-language'] = 'zh-CN';
     if (body !== undefined) headers['content-type'] = 'application/json';
 
     let response;
     try {
-      response = await fetch(this.address + path, {
-        method: body === undefined ? 'GET' : 'POST',
+      response = await this.request(path, {
+        method,
         body: body === undefined ? undefined : JSON.stringify(body),
         headers,
-        redirect: 'manual',
         signal: AbortSignal.timeout(15000),
-      });
-    } catch {
+      }, authenticated);
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new Error('无法连接 Croon，请检查地址、网络或 HTTPS 证书后重试。');
     }
 
     if (!response.ok) {
       await response.body?.cancel();
-      if (response.status === 404 && notFound) return null;
       throw new ApiError(response.status);
     }
+    if (response.status === 204) return;
     try {
       return await response.json();
     } catch {
@@ -60,70 +80,99 @@ class CroonApi {
     }
   }
 
-  async signIn(username, password) {
-    const result = await this.json('/api/auth/login', { body: { username, password } });
-    if (!result?.user?.id || typeof result.token !== 'string' || !result.token) {
+  async signIn(handle, secret) {
+    const result = await this.json('/session', {
+      body: { handle, secret, remember: true }, authenticated: false,
+    });
+    this.applySession(result);
+    if (typeof result.remember_token !== 'string' || !result.remember_token) {
       throw new Error('服务端未返回有效的登录会话。');
     }
-    return { address: this.address, token: result.token, userId: result.user.id };
+    const { address, token, userId, serverId } = this;
+    return { address, token, userId, serverId, rememberToken: result.remember_token };
   }
 
-  libraries() {
-    return this.json('/api/libraries');
+  applySession(result) {
+    if (!Number.isSafeInteger(result?.member?.id) || result.member.id < 1
+        || typeof result.token !== 'string' || !result.token
+        || (this.serverId && result.server_id !== this.serverId)
+        || (this.userId && result.member.id !== this.userId)) {
+      throw new Error('服务端未返回匹配的登录会话，请重新登录。');
+    }
+    this.token = result.token;
+    this.userId = result.member.id;
+    this.serverId = result.server_id;
   }
 
-  books(libraryId) {
-    const query = libraryId ? '?' + new URLSearchParams({ library_id: libraryId }) : '';
-    return this.json('/api/v1/books' + query);
+  async restoreSession() {
+    const result = await this.json('/session/restore', {
+      body: { remember_token: this.rememberToken }, authenticated: false,
+    });
+    this.applySession(result);
   }
 
-  book(id) {
-    return this.json('/api/v1/books/' + segment(id));
-  }
-
-  async chapters(bookId) {
-    const chapters = await this.json('/api/v1/books/' + segment(bookId) + '/chapters');
-    return chapters.sort((a, b) => Number(Boolean(a.is_extra)) - Number(Boolean(b.is_extra))
-      || a.chapter_index - b.chapter_index);
-  }
-
-  recent() {
-    return this.json('/api/progress/recent');
-  }
-
-  async serverVersion() {
-    const health = await this.json('/api/health');
-    return typeof health?.version === 'string' ? health.version.trim() : '';
-  }
-
-  progress(bookId) {
-    return this.json('/api/progress/' + segment(bookId), { notFound: true });
-  }
-
-  saveProgress(body) {
-    return this.json('/api/progress', { body });
-  }
-
-  cover(bookId, libraryId, path, signal) {
-    const query = new URLSearchParams({ path, book_id: bookId });
-    if (libraryId) query.set('library_id', libraryId);
-    return fetch(this.address + '/api/proxy/cover?' + query, {
-      headers: { authorization: `Bearer ${this.token}` },
-      redirect: 'error',
-      signal,
+  revokeSession() {
+    if (!this.rememberToken) return;
+    return this.json('/session/revoke', {
+      body: { remember_token: this.rememberToken }, authenticated: false,
     });
   }
 
-  stream(chapterId, transcode, offset, range, signal) {
-    const query = new URLSearchParams();
-    if (transcode) {
-      query.set('transcode', 'mp3');
-      if (offset > 0) query.set('seek', offset.toFixed(3));
+  async libraries() {
+    const { sources } = await this.json('/library/sources');
+    return sources.filter(({ content_type }) => content_type === 'audiobook')
+      .map(({ id, title }) => ({ id, name: title }));
+  }
+
+  async books(libraryId) {
+    const query = new URLSearchParams({ content_type: 'audiobook', limit: '200' });
+    if (libraryId) query.set('source_id', libraryId);
+    const books = [];
+    while (books.length <= 1_048_576) {
+      query.set('offset', books.length);
+      const { works, total } = await this.json('/works?' + query);
+      books.push(...works);
+      if (!works.length || books.length >= total) return books;
     }
-    const headers = { authorization: `Bearer ${this.token}`, 'accept-encoding': 'identity' };
-    if (range && !transcode) headers.range = range;
-    const suffix = query.size ? '?' + query : '';
-    return fetch(this.address + '/api/stream/' + segment(chapterId) + suffix, { headers, signal });
+    throw new Error('书库作品数量超过服务端的分页范围。请选择单个媒体库。');
+  }
+
+  book(id) {
+    return this.json('/works/' + segment(id));
+  }
+
+  async chapters(bookId) {
+    const { tracks } = await this.json('/works/' + segment(bookId) + '/tracks');
+    return tracks;
+  }
+
+  async recent() {
+    const { items } = await this.json('/recent?content_type=audiobook&limit=100');
+    return items;
+  }
+
+  async serverVersion() {
+    const about = await this.json('/about', { authenticated: false });
+    return typeof about?.version === 'string' ? about.version.trim() : '';
+  }
+
+  saveProgress(bookId, position) {
+    return this.json('/works/' + segment(bookId) + '/position', {
+      method: 'PUT',
+      body: { ...position, device_name: 'VS Code', platform: {
+        win32: 'Windows', darwin: 'Mac', linux: 'Linux',
+      }[process.platform] },
+    });
+  }
+
+  cover(bookId, signal) {
+    return this.request('/works/' + segment(bookId) + '/cover', { signal });
+  }
+
+  stream(chapterId, transcode, range, signal) {
+    const headers = { 'accept-encoding': 'identity' };
+    if (range) headers.range = range;
+    return this.request('/tracks/' + segment(chapterId) + (transcode ? '/transcode' : '/audio'), { headers, signal });
   }
 }
 

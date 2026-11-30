@@ -25,10 +25,10 @@ class MediaProxy {
     this.origin = `http://${this.host}`;
   }
 
-  source(api, chapterId, transcode, offset, onDuration) {
+  source(api, chapterId, transcode) {
     this.clear();
     const path = '/audio/' + randomUUID();
-    this.current = { path, api, chapterId, transcode, offset, onDuration, abort: new AbortController() };
+    this.current = { path, api, chapterId, transcode, abort: new AbortController() };
     return this.origin + path;
   }
 
@@ -47,11 +47,11 @@ class MediaProxy {
       };
     }
     const { prefix, paths } = this.covers;
-    return items.map(({ coverPath, libraryId, ...item }) => {
+    return items.map(({ coverPath, ...item }) => {
       if (typeof coverPath !== 'string' || !coverPath.trim()) return item;
       const key = cacheKey([api.address, api.userId || api.token, item.id, coverPath]);
       const path = prefix + key;
-      paths.set(path, { key, id: item.id, libraryId: libraryId || paths.get(path)?.libraryId, coverPath });
+      paths.set(path, { key, id: item.id });
       return { ...item, cover: this.origin + path };
     });
   }
@@ -93,10 +93,10 @@ class MediaProxy {
     response.once('close', () => disconnected.abort());
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, stream.abort.signal, disconnected.signal]);
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), stream.transcode ? 120000 : 20000);
     try {
       const upstream = await stream.api.stream(
-        stream.chapterId, stream.transcode, stream.offset, request.headers.range, signal,
+        stream.chapterId, stream.transcode, request.headers.range, signal,
       );
       clearTimeout(timeout);
       const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
@@ -114,10 +114,6 @@ class MediaProxy {
         return;
       }
       headers['content-type'] = type;
-      const duration = Number(upstream.headers.get('x-audio-duration'));
-      if (stream === this.current && Number.isFinite(duration) && duration > 0) {
-        stream.onDuration(duration);
-      }
       if (!upstream.headers.has('content-encoding')) {
         for (const name of ['content-length', 'content-range', 'accept-ranges']) {
           const value = upstream.headers.get(name);
@@ -169,7 +165,7 @@ class MediaProxy {
     if (cached) return cached;
 
     const signal = AbortSignal.any([catalog.abort.signal, AbortSignal.timeout(12000)]);
-    const upstream = await catalog.api.cover(cover.id, cover.libraryId, cover.coverPath, signal);
+    const upstream = await catalog.api.cover(cover.id, signal);
     const type = upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     const length = Number(upstream.headers.get('content-length'));
     if (!upstream.ok || !upstream.body || length > maxCoverSize || !coverType.test(type || '')) {

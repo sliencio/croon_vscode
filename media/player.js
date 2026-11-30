@@ -22,6 +22,7 @@ let startPending = false;
 let failed = false;
 let dragging = false;
 let lastReported = -1;
+let lastEnded = false;
 let signedIn = false;
 let section = 'recent';
 let sectionBeforeAbout = 'recent';
@@ -44,13 +45,12 @@ function time(value) {
 
 function current() {
   if (!ready) return source?.position || 0;
-  return (source.transcode ? source.position : 0) + audio.currentTime;
+  return audio.currentTime;
 }
 
 function duration() {
   if (!source) return 0;
   const actual = Number.isFinite(audio.duration) ? audio.duration : 0;
-  if (source.transcode) return source.duration || (audio.ended ? current() : 0);
   return actual || source.duration;
 }
 
@@ -225,13 +225,14 @@ function toggleChapters(show) {
   }
 }
 
-function save({ started = false, ended = false } = {}) {
+function save({ started = false, ended = audio.ended } = {}) {
   if (!auditioned || !ready || failed) return;
   const total = duration();
   const elapsed = total > 0 ? (ended ? total : Math.min(total, current())) : current();
-  if (!started && elapsed === lastReported) return;
+  if (!started && elapsed === lastReported && ended === lastEnded) return;
   lastReported = elapsed;
-  send('progress', { position: elapsed, duration: total, started });
+  lastEnded = ended;
+  send('progress', { position: elapsed, ended });
 }
 
 async function tryPlay() {
@@ -259,15 +260,16 @@ function load(message) {
   failed = false;
   dragging = false;
   lastReported = -1;
+  lastEnded = false;
   byId('book').textContent = source.book;
   byId('author').textContent = source.author;
   byId('author').hidden = !source.author;
   byId('chapter').textContent = source.chapter;
-  byId('chapter-number').textContent = `${source.index + 1} / ${source.count} 章`;
+  byId('chapter-number').textContent = `第 ${source.index + 1} 集 · 共 ${source.count} 集`;
   byId('previous').disabled = source.index === 0;
   byId('next').disabled = source.index + 1 >= source.count;
   if (newChapter && !byId('chapter-list').hidden) renderChapters(true);
-  status.textContent = source.transcode ? '正在加载 MP3 转码音频…' : '正在加载音频…';
+  status.textContent = source.transcode ? '正在加载 AAC 转码音频…' : '正在加载音频…';
   audio.src = source.url;
   audio.load();
   changing = false;
@@ -295,22 +297,18 @@ function switchChapter(index) {
 function seek(value) {
   if (!ready || changing || failed) return;
   const nextPosition = Math.max(0, duration() ? Math.min(value, duration()) : value);
-  if (source.transcode) {
-    changeSource('seek', nextPosition, !audio.paused);
-  } else {
-    audio.currentTime = nextPosition;
-  }
+  audio.currentTime = nextPosition;
   render();
 }
 
 audio.addEventListener('loadedmetadata', () => {
   if (!source || changing || audio.currentSrc !== source.url) return;
-  if (!source.transcode && source.position > 0) {
+  if (source.position > 0) {
     const end = duration();
     audio.currentTime = end ? Math.min(source.position, Math.max(0, end - 0.1)) : source.position;
   }
   ready = true;
-  status.textContent = source.transcode ? 'MP3 转码播放' : '';
+  status.textContent = source.transcode ? 'AAC 转码播放' : '';
   if (source.autoplay) void tryPlay();
   render();
 });
@@ -322,7 +320,7 @@ audio.addEventListener('play', () => {
 audio.addEventListener('playing', () => {
   if (!ready || changing) return;
   auditioned = true;
-  status.textContent = source.transcode ? 'MP3 转码播放' : '';
+  status.textContent = source.transcode ? 'AAC 转码播放' : '';
   if (startPending) {
     startPending = false;
     save({ started: true });
@@ -343,7 +341,7 @@ audio.addEventListener('ended', () => {
   if (!source || changing || !audio.ended) return;
   save({ ended: true });
   if (source.index + 1 < source.count) switchChapter(source.index + 1);
-  else status.textContent = '已播到最后一章。';
+  else status.textContent = '已播到最后一集。';
   render();
 });
 audio.addEventListener('error', () => {
@@ -449,7 +447,7 @@ window.addEventListener('message', ({ data }) => {
       const selected = library.value;
       library.replaceChildren(new Option('全部媒体库', ''),
         ...data.libraries.map(({ id, name }) => new Option(name, id)));
-      library.value = data.libraries.some(({ id }) => id === selected) ? selected : '';
+      library.value = data.libraries.some(({ id }) => String(id) === selected) ? selected : '';
       library.hidden = data.libraries.length < 2;
     }
     receiveCatalog(data.items || []);
@@ -466,9 +464,6 @@ window.addEventListener('message', ({ data }) => {
     toggleChapters(false);
     byId('sync').hidden = true;
     showSection('recent');
-  } else if (data.type === 'duration' && data.serial === source?.serial) {
-    source.duration = data.duration;
-    render();
   }
   else if (data.type === 'snapshot') {
     save();

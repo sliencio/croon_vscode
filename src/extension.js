@@ -4,11 +4,11 @@ const { Player, sidebarId, seconds } = require('./player');
 
 const sessionKey = 'croon.session';
 
-async function signIn(context, current) {
+async function signIn(addressHint) {
   const address = await vscode.window.showInputBox({
     title: 'Croon 登录 · 1/3 服务器地址',
     prompt: '输入 Croon 服务器地址，包含协议、端口和代理路径（如有）。',
-    value: current?.address || '',
+    value: addressHint,
     placeHolder: '服务器地址，例如 https://croon.example.com',
     ignoreFocusOut: true,
     validateInput(value) {
@@ -38,9 +38,7 @@ async function signIn(context, current) {
     validateInput: (value) => value ? null : '请输入密码。',
   });
   if (password === undefined) return;
-  const session = await withProgress('正在登录', () => new CroonApi(address).signIn(username.trim(), password));
-  await context.secrets.store(sessionKey, JSON.stringify(session));
-  return new CroonApi(session.address, session.token, session.userId);
+  return withProgress('正在登录', () => new CroonApi(address).signIn(username.trim(), password));
 }
 
 function withProgress(title, task) {
@@ -48,21 +46,19 @@ function withProgress(title, task) {
 }
 
 function resumeIndex(chapters, progress) {
-  const index = chapters.findIndex((chapter) => chapter.id === progress?.chapter_id);
-  if (index < 0) return 0;
-  const duration = Number(progress.duration) || Number(chapters[index].duration);
-  const finished = duration > 0 && progress.position >= duration - 0.5;
-  if (finished && index + 1 < chapters.length) return index + 1;
-  return index;
+  const index = chapters.findIndex((chapter) => chapter.id === progress?.track_id);
+  return progress?.finished ? 0 : Math.max(0, index);
 }
 
 async function activate(context) {
   const stored = await context.secrets.get(sessionKey);
   let api;
+  let addressHint = '';
   if (stored) {
     try {
       const session = JSON.parse(stored);
-      if (session.token) api = new CroonApi(session.address, session.token, session.userId);
+      addressHint = serverAddress(session.address);
+      if (session.token && session.rememberToken) api = new CroonApi(addressHint, session);
     } catch {
       await context.secrets.delete(sessionKey);
     }
@@ -84,16 +80,16 @@ async function activate(context) {
   };
 
   const openBook = run(async (bookId, section) => {
-    if (!api || typeof bookId !== 'string' || !bookId || player.revealBook(bookId)) return;
-    const [book, chapters, progress] = await withProgress('正在加载章节', () => Promise.all([
-      api.book(bookId), api.chapters(bookId), api.progress(bookId),
+    if (!api || !Number.isSafeInteger(bookId) || bookId < 1 || player.revealBook(bookId)) return;
+    await player.capture();
+    const [{ work, position }, chapters] = await withProgress('正在加载章节', () => Promise.all([
+      api.book(bookId), api.chapters(bookId),
     ]));
     if (!chapters.length) {
       void vscode.window.showInformationMessage('这本书还没有可播放的章节。');
       return;
     }
-    await player.capture();
-    await player.open(api, book, chapters, resumeIndex(chapters, progress), progress, section === 'browse');
+    await player.open(api, work, chapters, resumeIndex(chapters, position), position, section === 'browse');
   });
 
   let pendingCatalog;
@@ -106,29 +102,25 @@ async function activate(context) {
       let items;
       let libraries;
       if (section === 'recent') {
-        const byBook = new Map();
-        for (const item of await session.recent()) {
-          if (!byBook.has(item.book_id)) byBook.set(item.book_id, item);
-        }
-        items = [...byBook.values()].map((item) => ({
-          id: item.book_id,
-          title: item.book_title || '未命名书籍',
-          detail: [item.chapter_title, seconds(item.position)].filter(Boolean).join(' · '),
-          coverPath: item.cover_url,
-          libraryId: item.library_id,
+        items = (await session.recent()).map(({ work, position, chapter_ordinal: ordinal }) => ({
+          id: work.id,
+          title: work.title || '未命名书籍',
+          detail: position.finished ? '已听完'
+            : [ordinal ? `第 ${ordinal} 集` : '', seconds(position.offset_ms / 1000)].filter(Boolean).join(' · '),
+          coverPath: work.cover_path,
         }));
       } else {
         const [available, books] = await Promise.all([
           session.libraries(),
           session.books(typeof libraryId === 'string' ? libraryId : undefined),
         ]);
-        libraries = available.map(({ id, name }) => ({ id, name }));
+        libraries = available;
         items = books.map((book) => ({
           id: book.id,
           title: book.title || '未命名书籍',
-          detail: [book.author, book.narrator].filter(Boolean).join(' · '),
-          coverPath: book.cover_url,
-          libraryId: book.library_id,
+          detail: [book.author, book.narrator, book.track_count ? `${book.track_count} 集` : '']
+            .filter(Boolean).join(' · '),
+          coverPath: book.cover_path,
         }));
       }
       if (api === session && pendingCatalog === query) {
@@ -175,11 +167,13 @@ async function activate(context) {
       void vscode.window.setStatusBarMessage('Croon · 书库、续听和封面将从服务器重新同步', 4000);
     })),
     vscode.commands.registerCommand('croon.signIn', run(async () => {
-      const next = await signIn(context, api);
-      if (next) {
+      const session = await signIn(addressHint);
+      if (session) {
         await player.capture();
+        await context.secrets.store(sessionKey, JSON.stringify(session));
         player.clearPlayback();
-        api = next;
+        addressHint = session.address;
+        api = new CroonApi(addressHint, session);
         player.setSignedIn(true);
         await player.reveal('recent');
       }
@@ -188,8 +182,10 @@ async function activate(context) {
       await player.capture();
       player.clearPlayback();
       await context.secrets.delete(sessionKey);
+      const session = api;
       api = undefined;
       player.setSignedIn(false);
+      await session?.revokeSession();
       void vscode.window.showInformationMessage('已退出 Croon。');
     })),
   );

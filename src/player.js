@@ -13,7 +13,7 @@ function seconds(value) {
 }
 
 function chapterTitle(chapter, index) {
-  return chapter.title || `第 ${index + 1} 章`;
+  return chapter.title || `第 ${index + 1} 集`;
 }
 
 const icons = {
@@ -152,7 +152,7 @@ class Player {
   }
 
   revealBook(bookId) {
-    if (this.book?.id !== bookId) return false;
+    if (this.book?.id !== bookId || this.syncState?.conflicted) return false;
     void this.reveal('playback');
     return true;
   }
@@ -191,6 +191,8 @@ class Player {
     this.book = book;
     this.chapters = chapters;
     this.progress = progress;
+    this.syncState = { revision: progress?.revision ?? 0, conflicted: false };
+    this.post({ type: 'sync', warning: '' });
     this.postChapters();
     this.loadChapter(index, autoplay);
   }
@@ -198,23 +200,17 @@ class Player {
   loadChapter(index, autoplay = true) {
     const chapter = this.chapters?.[index];
     if (!chapter) return;
-    const position = this.progress?.chapter_id === chapter.id
-      ? this.progress.position : chapter.progress_position;
-    const duration = Math.max(0, Number(chapter.duration) || 0,
-      this.progress?.chapter_id === chapter.id ? Number(this.progress.duration) || 0 : 0);
-    const offset = Math.max(0, Number(position) || 0);
+    const position = this.progress?.track_id === chapter.id && !this.progress.finished
+      ? this.progress.offset_ms / 1000 : 0;
+    const duration = chapter.duration_ms / 1000;
     this.index = index;
-    this.loadSource(false, duration > 0 && offset >= duration - 0.5 ? 0 : offset, autoplay, duration);
+    this.loadSource(false, position, autoplay, duration);
   }
 
   loadSource(transcode, position, autoplay, duration = this.source?.duration || 0) {
     const chapter = this.chapters[this.index];
     const serial = ++this.sequence;
-    const url = this.proxy.source(this.api, chapter.id, transcode, transcode ? position : 0, (seconds) => {
-      if (this.source?.serial !== serial) return;
-      this.source.duration = seconds;
-      this.post({ type: 'duration', serial, duration: seconds });
-    });
+    const url = this.proxy.source(this.api, chapter.id, transcode);
     this.source = {
       type: 'load',
       serial,
@@ -266,8 +262,7 @@ class Player {
     this.post({ type: 'chapters', items: this.chapters.map((chapter, index) => ({
       id: index,
       title: chapterTitle(chapter, index),
-      detail: [chapter.is_extra ? '番外' : '', chapter.duration > 0 ? seconds(chapter.duration) : '']
-        .filter(Boolean).join(' · '),
+      detail: chapter.duration_ms > 0 ? seconds(chapter.duration_ms / 1000) : '',
     })) });
   }
 
@@ -310,7 +305,7 @@ class Player {
     if (!source || message.serial !== source.serial) return;
     if (message.type === 'switch' && Number.isInteger(message.index)) {
       this.loadChapter(message.index);
-    } else if (['fallback', 'seek', 'retry'].includes(message.type)
+    } else if (['fallback', 'retry'].includes(message.type)
         && Number.isFinite(message.position) && message.position >= 0) {
       const transcode = source.transcode || message.type === 'fallback';
       const duration = source.duration || (Number.isFinite(message.duration) ? Math.max(0, message.duration) : 0);
@@ -322,27 +317,30 @@ class Player {
   }
 
   saveProgress(message, view) {
-    if (!Number.isFinite(message.position) || message.position < 0
-        || !Number.isFinite(message.duration) || message.duration < 0) return;
+    const offset = Math.round(message.position * 1000);
+    const sync = this.syncState;
+    if (!Number.isSafeInteger(offset) || offset < 0 || sync.conflicted) return;
     const api = this.api;
+    const bookId = this.book.id;
+    const next = message.ended === true ? this.chapters[this.index + 1] : undefined;
     const payload = {
-      book_id: this.book.id,
-      chapter_id: this.chapters[this.index].id,
-      position: message.position,
-      duration: message.duration,
+      track_id: (next || this.chapters[this.index]).id,
+      offset_ms: next ? 0 : offset,
+      finished: message.ended === true && !next,
     };
-    if (message.started === true) payload.playback_start = payload.position;
-    this.chapters[this.index].progress_position = payload.position;
     this.progress = payload;
 
     this.writes = this.writes.then(async () => {
+      if (sync.conflicted) return;
       let warning = '';
       try {
-        await api.saveProgress(payload);
+        const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision });
+        sync.revision = saved.revision;
       } catch (error) {
+        if (error.status === 409) sync.conflicted = true;
         warning = `进度同步失败 · ${error.message}`;
       }
-      if (this.view === view) this.post({ type: 'sync', warning });
+      if (this.view === view && this.syncState === sync) this.post({ type: 'sync', warning });
     });
   }
 
@@ -372,6 +370,8 @@ class Player {
     this.book = undefined;
     this.chapters = undefined;
     this.api = undefined;
+    this.progress = undefined;
+    this.syncState = undefined;
     this.proxy.clear();
     this.post({ type: 'reset' });
   }
