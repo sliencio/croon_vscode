@@ -2,7 +2,7 @@
   "name": "croon-vscode",
   "displayName": "Croon",
   "description": "在 VS Code 中听有声书和音乐，并同步播放记录。",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "publisher": "sliencio",
   "icon": "media/croon-icon.png",
   "engines": {
