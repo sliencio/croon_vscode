@@ -145,6 +145,14 @@ class CroonApi {
     return playlists;
   }
 
+  createMusicPlaylist(title) {
+    return this.json('/playlists', { body: { title, content_type: 'music' } });
+  }
+
+  addPlaylistTrack(playlistId, trackId) {
+    return this.json('/playlists/' + segment(playlistId) + '/tracks/' + segment(trackId), { method: 'PUT' });
+  }
+
   async playlistSongs(id) {
     const { songs } = await this.json('/playlists/' + segment(id));
     return songs || [];

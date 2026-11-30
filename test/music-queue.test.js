@@ -15,10 +15,14 @@ function extensionModule(name, overrides) {
 
 test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放记录和版本号', async (t) => {
   let player;
+  let pick = 0;
   const vscode = {
     ProgressLocation: { Notification: 1 },
     window: {
       registerWebviewViewProvider: (_, provider) => { player = provider; },
+      showInputBox: async () => 'Commute',
+      showQuickPick: async (items) => items[pick],
+      showInformationMessage: () => {},
       showErrorMessage: (message) => assert.fail(message),
       withProgress: (_, task) => task(),
     },
@@ -35,12 +39,25 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   const reads = [];
   const positions = [];
   const activity = [];
+  const playlistWrites = [];
   const revisions = new Map([[10, 5], [20, 9]]);
   t.mock.method(global, 'fetch', async (url, options) => {
     const path = new URL(url).pathname;
     if (path === '/music/songs') return Response.json({ songs, total: songs.length });
     if (path === '/music/artists') return Response.json({ artists: [{ name: 'Singer A' }], total: 1 });
-    if (path === '/playlists') return Response.json({ playlists: [{ id: 1, title: 'Favorites', item_count: 2 }] });
+    if (path === '/playlists') {
+      if (options.method === 'POST') {
+        const data = JSON.parse(options.body);
+        playlistWrites.push(data);
+        return Response.json({ id: 2, title: data.title });
+      }
+      return Response.json({ playlists: [{ id: 1, title: 'Favorites', item_count: 2 }] });
+    }
+    if (/^\/playlists\/\d+\/tracks\/\d+$/.test(path)) {
+      assert.equal(options.method, 'PUT');
+      playlistWrites.push(path);
+      return new Response(null, { status: 204 });
+    }
     if (path === '/playlists/1') return Response.json({ songs: [songs[2], songs[1]] });
     if (path.endsWith('/music-metadata')) return Response.json({ lyrics: '' });
     if (path.startsWith('/history/activity/')) {
@@ -113,4 +130,14 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   assert.equal(player.source.book, 'Third');
   await player.receive({ type: 'switch', serial: player.source.serial, index: 1 });
   assert.equal(player.source.book, 'Second');
+
+  await player.receive({ type: 'playlistAction', catalogKey: all.catalogKey, id: 1 });
+  pick = 1;
+  await player.receive({ type: 'playlistAction', catalogKey: all.catalogKey, id: 3 });
+  assert.deepEqual(playlistWrites, [
+    { title: 'Commute', content_type: 'music' },
+    '/playlists/2/tracks/1',
+    '/playlists/1/tracks/3',
+  ]);
+  assert.equal(messages.filter(message => message.type === 'playlistChanged').length, 2);
 });

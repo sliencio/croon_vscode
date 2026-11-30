@@ -234,6 +234,50 @@ async function activate(context) {
       }
     }
   };
+  function askPlaylistTitle() {
+    return vscode.window.showInputBox({
+      title: '新建歌单',
+      prompt: '输入歌单名称',
+      validateInput: value => value.trim() ? null : '请输入歌单名称。',
+    });
+  }
+
+  player.onPlaylistAction = run(async ({ id, catalogKey }) => {
+    const session = api;
+    if (!session) return;
+    let playlist;
+    const addingSong = id !== undefined;
+    if (addingSong) {
+      const track = musicQueues.get(catalogKey)?.find(song => song.id === id);
+      if (!track) return;
+      const lists = await session.playlists();
+      if (lists.length) {
+        const choice = await vscode.window.showQuickPick([
+          { label: '新建歌单' },
+          ...lists.map(list => ({ label: list.title, description: `${list.item_count} 首`, playlist: list })),
+        ], { title: '添加到歌单', placeHolder: track.title });
+        if (!choice) return;
+        playlist = choice.playlist;
+      }
+    }
+    let changed = false;
+    try {
+      if (!playlist) {
+        const title = (await askPlaylistTitle())?.trim();
+        if (!title) return;
+        playlist = await session.createMusicPlaylist(title);
+        changed = true;
+      }
+      if (addingSong) {
+        await session.addPlaylistTrack(playlist.id, id);
+        changed = true;
+      }
+    } finally {
+      if (changed) player.post({ type: 'playlistChanged' });
+    }
+    void vscode.window.showInformationMessage(addingSong ? `已添加到歌单 · ${playlist.title}` : `已创建歌单 · ${playlist.title}`);
+  });
+
   player.onOpenItem = openItem;
   player.onAbout = async (request) => {
     const session = api;

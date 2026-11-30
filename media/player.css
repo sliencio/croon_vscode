@@ -464,3 +464,19 @@ h2 {
   color: var(--vscode-foreground);
   font-weight: 600;
 }
+
+#create-playlist {
+  margin-top: 8px;
+}
+
+.song-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.items .song-add {
+  width: 28px;
+  margin-inline-end: 2px;
+  place-items: center;
+}

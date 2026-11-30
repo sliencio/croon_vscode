@@ -198,6 +198,7 @@ function fetchCatalog(refresh = false) {
   const music = contentType.value === 'music';
   const musicLibrary = music && section === 'browse';
   musicTabs.hidden = !musicLibrary;
+  byId('create-playlist').hidden = !musicLibrary || musicTab !== 'playlists' || !!musicGroup;
   musicGroupHeader.hidden = !musicLibrary || !musicGroup;
   byId('music-group-title').textContent = musicGroup?.title || '';
   for (const button of musicTabs.children) {
@@ -340,6 +341,17 @@ function renderItems(kind, items, onSelect) {
     if (kind === 'chapter' && item.id === source?.index) button.setAttribute('aria-current', 'true');
     button.addEventListener('click', () => onSelect(item));
     entry.append(button);
+    if (kind === 'catalog' && contentType.value === 'music' && !item.group) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'song-add';
+      add.textContent = '＋';
+      add.title = '添加到歌单';
+      add.setAttribute('aria-label', '添加到歌单 · ' + item.title);
+      add.addEventListener('click', () => send('playlistAction', { id: item.id, catalogKey: catalogKey() }));
+      entry.className = 'song-actions';
+      entry.append(add);
+    }
     fragment.append(entry);
   }
   list.replaceChildren(fragment);
@@ -598,6 +610,7 @@ byId('show-playing').addEventListener('click', () => showSection('playback'));
 for (const button of musicTabs.children) {
   button.addEventListener('click', () => selectMusicCategory(button.dataset.musicTab));
 }
+byId('create-playlist').addEventListener('click', () => send('playlistAction'));
 byId('music-back').addEventListener('click', () => {
   selectMusicCategory(musicTab);
   [...musicTabs.children].find((button) => button.dataset.musicTab === musicTab)?.focus();
@@ -689,6 +702,11 @@ window.addEventListener('message', ({ data }) => {
     musicGroup = undefined;
     ++request;
     showSection('recent', true);
+  } else if (data.type === 'playlistChanged') {
+    for (const key of catalogCache.keys()) {
+      if (key.startsWith('["music","playlists",')) catalogCache.delete(key);
+    }
+    if (section === 'browse' && contentType.value === 'music' && musicTab === 'playlists') fetchCatalog();
   } else if (data.type === 'catalogInvalidated') {
     ++request;
     catalogCache.clear();

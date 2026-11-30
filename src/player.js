@@ -81,6 +81,7 @@ function html(webview, media, origin, version) {
         <button id="music-back" type="button">返回</button>
         <h2 id="music-group-title"></h2>
       </div>
+      <button id="create-playlist" type="button" hidden>新建歌单</button>
       <input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者">
       <p id="catalog-status" role="status"></p>
       <ul id="catalog-items" class="items"></ul>
@@ -356,6 +357,9 @@ class Player {
         return;
       case 'about':
         await this.onAbout(message.request);
+        return;
+      case 'playlistAction':
+        await this.onPlaylistAction(message);
         return;
       case 'openItem':
         await this.onOpenItem(message.id, message.section, message.contentType, message.catalogKey);
