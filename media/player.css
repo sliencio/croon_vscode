@@ -396,3 +396,31 @@ h2 {
   height: 14px;
   object-fit: contain;
 }
+
+#lyrics {
+  margin-top: 14px;
+}
+
+#lyrics-status,
+#lyrics-lines {
+  color: var(--vscode-descriptionForeground);
+}
+
+#lyrics-lines {
+  position: relative;
+  max-height: min(260px, 40vh);
+  overflow: auto;
+  padding-inline: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+#lyrics-lines p {
+  margin: 0;
+  padding: 4px 0;
+}
+
+#lyrics-lines [aria-current="true"] {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}

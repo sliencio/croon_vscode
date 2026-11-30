@@ -6,12 +6,13 @@ const speed = byId('speed');
 const volume = byId('volume');
 const status = byId('status');
 const play = byId('play');
+const lyrics = byId('lyrics');
+const lyricsLines = byId('lyrics-lines');
+const lyricsStatus = byId('lyrics-status');
 
 const preferences = vscode.getState() || {};
 if ([...speed.options].some((option) => option.value === preferences.speed)) speed.value = preferences.speed;
 if (Number.isFinite(preferences.volume)) volume.value = preferences.volume;
-audio.defaultPlaybackRate = Number(speed.value);
-audio.playbackRate = audio.defaultPlaybackRate;
 audio.volume = Number(volume.value);
 
 let source;
@@ -26,6 +27,8 @@ let lastEnded = false;
 let signedIn = false;
 let section = 'recent';
 let activity;
+let timedLyrics = [];
+let activeLyric = -1;
 const contentType = byId('content-type');
 let bookLibrary = '';
 let sectionBeforeAbout = 'recent';
@@ -50,6 +53,67 @@ function current() {
   if (!ready) return source?.position || 0;
   // offset 是流式转码的起点：服务端从这段开始转，音频自己的 0 秒对应源里的 offset 秒。
   return audio.currentTime + (source?.offset || 0);
+}
+
+function applyPlaybackRate() {
+  const rate = source?.music ? 1 : Number(speed.value);
+  audio.defaultPlaybackRate = rate;
+  audio.playbackRate = rate;
+}
+
+function parseLyrics(text) {
+  const offset = Number(text.match(/^\s*\[offset:\s*([+-]?\d+)\]/im)?.[1] || 0) / 1000;
+  const stamp = /\[(\d+):(\d{2}(?:[.:]\d+)?)\]/g;
+  const metadata = /^\s*\[(?:ar|al|ti|au|by|offset|re|ve|length|id):[^\]]*\]\s*$/i;
+  const timed = [];
+  const plain = [];
+  for (const raw of text.split(/\r?\n/)) {
+    if (metadata.test(raw)) continue;
+    const timestamps = [...raw.matchAll(stamp)];
+    const words = raw.replace(stamp, '').trim();
+    if (!words) continue;
+    if (!timestamps.length) plain.push({ text: words });
+    for (const [, minutes, seconds] of timestamps) {
+      timed.push({ text: words, time: Number(minutes) * 60 + Number(seconds.replace(':', '.')) - offset });
+    }
+  }
+  return timed.length ? timed.sort((a, b) => a.time - b.time) : plain;
+}
+
+function renderLyrics(text, pending = false, failed = false) {
+  const lines = parseLyrics(text);
+  timedLyrics = lines[0]?.time === undefined ? [] : lines;
+  activeLyric = -1;
+  lyricsLines.replaceChildren(...lines.map(({ text: words }) => {
+    const line = document.createElement('p');
+    line.textContent = words;
+    return line;
+  }));
+  lyricsLines.scrollTop = 0;
+  lyricsLines.hidden = !lines.length;
+  lyricsStatus.hidden = !!lines.length;
+  lyricsStatus.textContent = pending ? '正在加载歌词…' : failed ? '歌词加载失败。' : '暂无歌词。';
+  syncLyrics();
+}
+
+function syncLyrics(recenter = false) {
+  if (lyrics.hidden || section !== 'playback' || !timedLyrics.length) return;
+  const time = current();
+  const index = timedLyrics.findLastIndex((line) => line.time <= time);
+  if (index === activeLyric && !recenter) return;
+  activeLyric = index;
+  const timestamp = timedLyrics[index]?.time;
+  let first;
+  for (const [i, line] of timedLyrics.entries()) {
+    const element = lyricsLines.children[i];
+    if (line.time === timestamp) {
+      element.setAttribute('aria-current', 'true');
+      first ??= element;
+    } else {
+      element.removeAttribute('aria-current');
+    }
+  }
+  lyricsLines.scrollTop = first ? first.offsetTop - (lyricsLines.clientHeight - first.offsetHeight) / 2 : 0;
 }
 
 function duration() {
@@ -84,6 +148,7 @@ function render() {
   play.disabled = !source || changing;
   byId('rewind').disabled = !ready || changing || failed || !canSeek;
   byId('forward').disabled = !ready || !total || changing || failed || !canSeek;
+  syncLyrics();
 }
 
 function send(type, fields = {}) {
@@ -112,6 +177,8 @@ function showSection(next, reload = false) {
   } else if (signedIn && catalog && (changed || reload)) {
     byId('catalog-search').value = '';
     fetchCatalog();
+  } else if (signedIn && section === 'playback' && changed) {
+    syncLyrics(true);
   }
 }
 
@@ -280,6 +347,8 @@ function renderChapters(locateCurrent = false) {
 
 function toggleChapters(show) {
   byId('chapter-list').hidden = !show;
+  lyrics.hidden = show || !source?.music;
+  if (!lyrics.hidden) syncLyrics(true);
   byId('chapters').setAttribute('aria-expanded', String(show));
   if (show) {
     byId('chapter-search').value = '';
@@ -350,6 +419,11 @@ function load(message) {
   byId('book').textContent = source.book;
   byId('author').textContent = source.author;
   byId('author').hidden = !source.author;
+  byId('rewind').hidden = source.music;
+  byId('forward').hidden = source.music;
+  byId('speed-control').hidden = source.music;
+  lyrics.hidden = !source.music || !byId('chapter-list').hidden;
+  renderLyrics('', source.music);
   byId('chapter-number').textContent = source.music
     ? `第 ${source.index + 1} 首 · 共 ${source.count} 首`
     : `第 ${source.index + 1} 集 · 共 ${source.count} 集`;
@@ -371,6 +445,7 @@ function load(message) {
   status.textContent = source.transcode ? '正在加载转码音频…' : '正在加载音频…';
   audio.src = source.url;
   audio.load();
+  applyPlaybackRate();
   changing = false;
   render();
 }
@@ -446,6 +521,7 @@ audio.addEventListener('seeked', () => {
     startActivity();
   }
   save();
+  render();
 });
 audio.addEventListener('timeupdate', render);
 audio.addEventListener('durationchange', render);
@@ -530,8 +606,7 @@ position.addEventListener('blur', () => {
   render();
 });
 function updatePreferences() {
-  audio.defaultPlaybackRate = Number(speed.value);
-  audio.playbackRate = audio.defaultPlaybackRate;
+  applyPlaybackRate();
   audio.volume = Number(volume.value);
   vscode.setState({ speed: speed.value, volume: audio.volume });
   send('preferences', { speed: speed.value, volume: audio.volume });
@@ -542,7 +617,9 @@ volume.addEventListener('change', updatePreferences);
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'load') load(data);
-  else if (data.type === 'audioError' && data.serial === source?.serial) {
+  else if (data.type === 'lyrics' && source?.music && data.serial === source.serial) {
+    renderLyrics(data.text, false, data.failed);
+  } else if (data.type === 'audioError' && data.serial === source?.serial) {
     changing = false;
     failed = true;
     status.textContent = data.message;
@@ -591,6 +668,7 @@ window.addEventListener('message', ({ data }) => {
     audio.removeAttribute('src');
     audio.load();
     toggleChapters(false);
+    renderLyrics('');
     byId('sync').hidden = true;
     showSection('recent');
   }
@@ -604,8 +682,7 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.type === 'preferences') {
     if ([...speed.options].some((option) => option.value === data.speed)) speed.value = data.speed;
     if (Number.isFinite(data.volume)) volume.value = data.volume;
-    audio.defaultPlaybackRate = Number(speed.value);
-    audio.playbackRate = audio.defaultPlaybackRate;
+    applyPlaybackRate();
     audio.volume = Number(volume.value);
   }
 });

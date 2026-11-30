@@ -156,6 +156,11 @@ class CroonApi {
     return tracks;
   }
 
+  async songLyrics(trackId) {
+    const data = await this.json('/tracks/' + segment(trackId) + '/music-metadata');
+    return typeof data?.lyrics === 'string' ? data.lyrics : '';
+  }
+
   async recent(contentType = 'audiobook') {
     const query = new URLSearchParams({ content_type: contentType, limit: '100' });
     const { items } = await this.json('/recent?' + query);

@@ -163,7 +163,7 @@ test('音频代理转发通用二进制流和 Range，拒绝音源的 HTML 页�
   assert.equal(proxy.audioFailure.tryTranscode, true);
 });
 
-test('歌曲分页、最近播放和详细活动使用各自的服务端接口', async (t) => {
+test('歌曲分页、歌词、最近播放和详细活动使用各自的服务端接口', async (t) => {
   const song = { id: 21, work_id: 3, title: 'Set Fire to the Rain' };
   const offsets = [];
   const event = 'c0de'.repeat(8);
@@ -179,6 +179,11 @@ test('歌曲分页、最近播放和详细活动使用各自的服务端接口',
       assert.equal(searchParams.get('content_type'), 'music');
       return Response.json({ items: [{ song }] });
     }
+    if (pathname === '/tracks/21/music-metadata') {
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers.get('authorization'), 'Bearer token');
+      return Response.json({ lyrics: '[00:01.00]第一行' });
+    }
     assert.equal(pathname, '/history/activity/' + event);
     assert.equal(options.method, 'PUT');
     assert.deepEqual(JSON.parse(options.body), {
@@ -190,5 +195,6 @@ test('歌曲分页、最近播放和详细活动使用各自的服务端接口',
   assert.deepEqual(await api.songs(3), [song, { ...song, id: 22 }]);
   assert.deepEqual(offsets, [0, 1]);
   assert.deepEqual(await api.recent('music'), [{ song }]);
+  assert.equal(await api.songLyrics(song.id), '[00:01.00]第一行');
   await api.saveActivity(event, { work_id: 3, track_id: 21, listened_ms: 100 }, 'Mac');
 });

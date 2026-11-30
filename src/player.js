@@ -97,7 +97,7 @@ function html(webview, media, origin, version) {
         <button id="next" class="icon-button" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
       </div>
       <div class="options">
-        <label title="倍速">${icon('speed')}
+        <label id="speed-control" title="倍速">${icon('speed')}
           <select id="speed" aria-label="倍速">
             <option value="0.75">0.75×</option>
             <option value="1" selected>1×</option>
@@ -113,6 +113,11 @@ function html(webview, media, origin, version) {
       </div>
       <p id="status" role="status"></p>
       <p id="sync" role="status" hidden></p>
+      <section id="lyrics" aria-labelledby="lyrics-title" hidden>
+        <h2 id="lyrics-title">歌词</h2>
+        <p id="lyrics-status" role="status"></p>
+        <div id="lyrics-lines" tabindex="0" aria-label="歌词正文" hidden></div>
+      </section>
       <div id="chapter-list" hidden>
         <input id="chapter-search" type="search" aria-label="搜索集数" placeholder="搜索集数">
         <p id="chapter-status" role="status"></p>
@@ -206,7 +211,9 @@ class Player {
       ? this.progress.offset_ms / 1000 : 0;
     const duration = chapter.duration_ms / 1000;
     this.index = index;
+    this.lyrics = undefined;
     this.loadSource(false, position, autoplay, duration);
+    if (this.music) void this.loadLyrics(chapter.id);
   }
 
   loadSource(transcode, position, autoplay, duration = this.source?.duration || 0) {
@@ -236,8 +243,30 @@ class Player {
     this.postSource();
   }
 
+  async loadLyrics(trackId) {
+    const request = {};
+    this.lyrics = request;
+    try {
+      request.text = await this.api.songLyrics(trackId);
+    } catch (error) {
+      request.text = '';
+      request.failed = error.status !== 404;
+    }
+    if (this.lyrics === request) this.postLyrics();
+  }
+
   postSource() {
-    if (this.source) this.post(this.source);
+    if (!this.source) return;
+    this.post(this.source);
+    this.postLyrics();
+  }
+
+  postLyrics() {
+    if (this.lyrics?.text === undefined) return;
+    this.post({
+      type: 'lyrics', serial: this.source.serial,
+      text: this.lyrics.text, failed: this.lyrics.failed,
+    });
   }
 
   post(message) {
@@ -417,6 +446,7 @@ class Player {
 
   clearPlayback() {
     this.source = undefined;
+    this.lyrics = undefined;
     this.book = undefined;
     this.chapters = undefined;
     this.api = undefined;
