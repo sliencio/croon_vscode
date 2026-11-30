@@ -15,6 +15,7 @@ body {
   flex-direction: column;
   box-sizing: border-box;
   height: 100vh;
+  overflow: hidden;
   padding: 12px;
 }
 
@@ -25,6 +26,7 @@ body {
 #catalog,
 #about,
 #now-playing {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
@@ -55,7 +57,6 @@ body {
 
 #now-playing {
   display: flex;
-  flex: 1;
   flex-direction: column;
 }
 
@@ -95,6 +96,9 @@ body {
 }
 
 nav,
+#music-tabs,
+#music-group,
+.playback-bar-main,
 .catalog-controls,
 .track,
 .transport,
@@ -106,7 +110,8 @@ nav,
 }
 
 nav,
-.transport,
+#music-tabs,
+.playback-bar-main,
 .options {
   flex-wrap: wrap;
 }
@@ -156,13 +161,13 @@ button:disabled {
 }
 
 button.primary,
-nav button[aria-pressed="true"] {
+button[aria-pressed="true"] {
   color: var(--vscode-button-foreground);
   background: var(--vscode-button-background);
 }
 
 button.primary:enabled:hover,
-nav button[aria-pressed="true"]:hover {
+button[aria-pressed="true"]:hover {
   background: var(--vscode-button-hoverBackground);
 }
 
@@ -289,7 +294,6 @@ h2 {
 
 #sign-in,
 .track,
-.transport,
 .options,
 #status:not(:empty),
 #sync:not([hidden]),
@@ -301,8 +305,44 @@ h2 {
   flex-shrink: 0;
 }
 
+#music-tabs,
+#music-group {
+  margin-top: 8px;
+}
+
+#music-group button {
+  flex: none;
+}
+
+#playback-bar {
+  flex: none;
+  margin-top: auto;
+  border-top: 1px solid var(--vscode-panel-border, transparent);
+  padding-top: 8px;
+}
+
+#show-playing {
+  flex: 1 1 70px;
+  min-width: 0;
+  padding-inline: 0.4em;
+  border-color: transparent;
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#show-playing:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
 .transport {
-  justify-content: center;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .icon {
@@ -354,7 +394,7 @@ h2 {
 
 #position {
   width: 100%;
-  margin: 12px 0 4px;
+  margin: 6px 0 2px;
 }
 
 .times {

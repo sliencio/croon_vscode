@@ -136,6 +136,20 @@ class CroonApi {
     return this.listAll('/music/songs', 'songs', query);
   }
 
+  artists() {
+    return this.listAll('/music/artists', 'artists', new URLSearchParams({ limit: '200' }));
+  }
+
+  async playlists() {
+    const { playlists } = await this.json('/playlists?content_type=music');
+    return playlists;
+  }
+
+  async playlistSongs(id) {
+    const { songs } = await this.json('/playlists/' + segment(id));
+    return songs || [];
+  }
+
   async listAll(path, key, query) {
     const items = [];
     while (items.length <= 1_048_576) {
@@ -149,6 +163,10 @@ class CroonApi {
 
   book(id) {
     return this.json('/works/' + segment(id));
+  }
+
+  position(workId) {
+    return this.json('/works/' + segment(workId) + '/position');
   }
 
   async chapters(bookId) {

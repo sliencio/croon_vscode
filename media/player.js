@@ -31,6 +31,10 @@ let timedLyrics = [];
 let activeLyric = -1;
 const contentType = byId('content-type');
 let bookLibrary = '';
+let musicTab = 'songs';
+let musicGroup;
+const musicTabs = byId('music-tabs');
+const musicGroupHeader = byId('music-group');
 let sectionBeforeAbout = 'recent';
 let aboutRequest = 0;
 let request = 0;
@@ -155,6 +159,12 @@ function send(type, fields = {}) {
   vscode.postMessage({ type, serial: source?.serial, ...fields });
 }
 
+function updatePlaybackVisibility() {
+  byId('playback-bar').hidden = !signedIn || !source;
+  byId('now-playing').hidden = !signedIn || section !== 'playback' || !source;
+  byId('no-playback').hidden = !signedIn || section !== 'playback' || Boolean(source);
+}
+
 function showSection(next, reload = false) {
   const changed = section !== next;
   if (next === 'about' && changed) sectionBeforeAbout = section;
@@ -165,8 +175,7 @@ function showSection(next, reload = false) {
   byId('signed-out').hidden = signedIn || about;
   byId('navigation').hidden = !signedIn || about;
   byId('catalog').hidden = !signedIn || !catalog;
-  byId('now-playing').hidden = !signedIn || section !== 'playback' || !source;
-  byId('no-playback').hidden = !signedIn || section !== 'playback' || Boolean(source);
+  updatePlaybackVisibility();
   for (const tab of ['browse', 'recent', 'playback']) {
     byId(tab).setAttribute('aria-pressed', String(tab === section));
   }
@@ -182,27 +191,47 @@ function showSection(next, reload = false) {
   }
 }
 
-function fetchCatalog() {
+function fetchCatalog(refresh = false) {
   const library = byId('library');
-  const cached = catalogCache.get(catalogKey());
+  const key = catalogKey();
+  const cached = catalogCache.get(key);
+  const music = contentType.value === 'music';
+  const musicLibrary = music && section === 'browse';
+  musicTabs.hidden = !musicLibrary;
+  musicGroupHeader.hidden = !musicLibrary || !musicGroup;
+  byId('music-group-title').textContent = musicGroup?.title || '';
+  for (const button of musicTabs.children) {
+    button.setAttribute('aria-pressed', String(button.dataset.musicTab === musicTab));
+  }
   catalogLimit = pageSize;
   catalogItems = cached || [];
   renderCatalog();
   if (!cached) byId('catalog-status').textContent = '正在加载…';
-  library.hidden = section !== 'browse' || contentType.value !== 'audiobook' || library.options.length < 3;
-  send('catalog', { request: ++request, section, contentType: contentType.value, libraryId: bookLibrary });
+  library.hidden = section !== 'browse' || music || library.options.length < 3;
+  send('catalog', {
+    request: ++request, section, contentType: contentType.value, libraryId: bookLibrary,
+    catalogKey: key, musicTab, groupId: musicGroup?.id, refresh,
+  });
 }
 
 function catalogKey() {
-  return section + ':' + contentType.value + (section === 'browse' && contentType.value === 'audiobook'
-    ? ':' + bookLibrary : '');
+  if (section === 'recent') return 'recent:' + contentType.value;
+  if (contentType.value === 'music') return JSON.stringify(['music', musicTab, musicGroup?.id]);
+  return 'browse:' + bookLibrary;
+}
+
+function selectMusicCategory(tab, group) {
+  musicTab = tab;
+  musicGroup = group;
+  byId('catalog-search').value = '';
+  fetchCatalog();
 }
 
 function receiveCatalog(items) {
   catalogCache.set(catalogKey(), items);
   const unchanged = catalogItems.length === items.length && items.every((item, index) => {
     const previous = catalogItems[index];
-    return item.id === previous.id && item.title === previous.title
+    return item.id === previous.id && item.group === previous.group && item.title === previous.title
       && item.detail === previous.detail && item.cover === previous.cover
       && item.position?.platform === previous.position?.platform
       && item.position?.client_type === previous.position?.client_type
@@ -274,7 +303,7 @@ function renderItems(kind, items, onSelect) {
     title.textContent = item.title;
     text.className = 'item-text';
     text.append(title);
-    if (kind === 'catalog') {
+    if (kind === 'catalog' && (!item.group || item.cover)) {
       button.className = contentType.value === 'music' ? 'book-item song-item' : 'book-item';
       const cover = document.createElement('span');
       cover.className = 'book-cover';
@@ -301,7 +330,7 @@ function renderItems(kind, items, onSelect) {
       if (icons.childElementCount) text.append(icons);
     }
     if (kind === 'chapter' && item.id === source?.index) button.setAttribute('aria-current', 'true');
-    button.addEventListener('click', () => onSelect(item.id));
+    button.addEventListener('click', () => onSelect(item));
     entry.append(button);
     fragment.append(entry);
   }
@@ -310,12 +339,15 @@ function renderItems(kind, items, onSelect) {
 
 function renderCatalog() {
   const matches = matchingItems('catalog', catalogItems);
-  renderItems('catalog', matches.slice(0, catalogLimit), (id) => send('openItem', { id, section, contentType: contentType.value }));
+  renderItems('catalog', matches.slice(0, catalogLimit), (item) => {
+    if (item.group) selectMusicCategory(musicTab, item);
+    else send('openItem', { id: item.id, section, contentType: contentType.value, catalogKey: catalogKey() });
+  });
   byId('catalog-more').hidden = matches.length <= catalogLimit;
   byId('catalog-status').textContent = matches.length ? ''
     : byId('catalog-search').value.trim() ? '没有匹配的结果。'
       : section === 'recent' ? '还没有播放记录。'
-        : contentType.value === 'music' ? '曲库中没有歌曲。' : '当前媒体库没有书籍。';
+        : contentType.value === 'music' ? '暂无内容。' : '当前媒体库没有书籍。';
 }
 
 function renderChapters(locateCurrent = false) {
@@ -327,7 +359,7 @@ function renderChapters(locateCurrent = false) {
   const start = chapterPage * pageSize;
   const list = byId('chapter-items');
   const restoreFocus = list.contains(document.activeElement);
-  renderItems('chapter', matches.slice(start, start + pageSize), switchChapter);
+  renderItems('chapter', matches.slice(start, start + pageSize), (item) => switchChapter(item.id));
   byId('chapter-status').textContent = matches.length ? '' : source?.music ? '没有匹配的歌曲。' : '没有匹配的章节。';
   byId('chapter-pages').hidden = pageCount <= 1;
   byId('chapter-page-number').value = `${chapterPage + 1} / ${pageCount}`;
@@ -404,11 +436,10 @@ async function tryPlay() {
 function load(message) {
   changing = true;
   audio.pause();
-  const newBook = source?.bookId !== message.bookId;
   const newChapter = source?.index !== message.index;
   activity = undefined;
   source = message;
-  if (newBook) showSection('playback');
+  updatePlaybackVisibility();
   ready = false;
   auditioned = false;
   startPending = false;
@@ -417,6 +448,10 @@ function load(message) {
   lastReported = -1;
   lastEnded = false;
   byId('book').textContent = source.book;
+  const playingTitle = byId('show-playing');
+  playingTitle.textContent = source.book;
+  playingTitle.title = source.book;
+  playingTitle.setAttribute('aria-label', '打开播放详情 · ' + source.book);
   byId('author').textContent = source.author;
   byId('author').hidden = !source.author;
   byId('rewind').hidden = source.music;
@@ -550,7 +585,15 @@ byId('about-back').addEventListener('click', () => {
   showSection(sectionBeforeAbout);
   byId(signedIn ? sectionBeforeAbout : 'sign-in').focus({ preventScroll: true });
 });
-byId('refresh').addEventListener('click', fetchCatalog);
+byId('refresh').addEventListener('click', () => fetchCatalog(true));
+byId('show-playing').addEventListener('click', () => showSection('playback'));
+for (const button of musicTabs.children) {
+  button.addEventListener('click', () => selectMusicCategory(button.dataset.musicTab));
+}
+byId('music-back').addEventListener('click', () => {
+  selectMusicCategory(musicTab);
+  [...musicTabs.children].find((button) => button.dataset.musicTab === musicTab)?.focus();
+});
 byId('library').addEventListener('change', (event) => {
   bookLibrary = event.target.value;
   fetchCatalog();
@@ -634,6 +677,8 @@ window.addEventListener('message', ({ data }) => {
     byId('catalog-search').value = '';
     byId('library').replaceChildren();
     bookLibrary = '';
+    musicTab = 'songs';
+    musicGroup = undefined;
     ++request;
     showSection('recent', true);
   } else if (data.type === 'catalogInvalidated') {

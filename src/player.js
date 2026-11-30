@@ -71,6 +71,16 @@ function html(webview, media, origin, version) {
         <select id="library" aria-label="媒体库" hidden></select>
         <button id="refresh" type="button">刷新</button>
       </div>
+      <div id="music-tabs" aria-label="音乐分类" role="group" hidden>
+        <button type="button" data-music-tab="songs" aria-pressed="true">全部歌曲</button>
+        <button type="button" data-music-tab="albums" aria-pressed="false">专辑</button>
+        <button type="button" data-music-tab="artists" aria-pressed="false">歌手</button>
+        <button type="button" data-music-tab="playlists" aria-pressed="false">歌单</button>
+      </div>
+      <div id="music-group" hidden>
+        <button id="music-back" type="button">返回</button>
+        <h2 id="music-group-title"></h2>
+      </div>
       <input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者">
       <p id="catalog-status" role="status"></p>
       <ul id="catalog-items" class="items"></ul>
@@ -85,16 +95,6 @@ function html(webview, media, origin, version) {
       <div class="track">
         <h2 id="chapter-number"></h2>
         <button id="chapters" class="icon-button" type="button" aria-label="选章" title="选章" aria-expanded="false" aria-controls="chapter-list">${icon('chapters')}</button>
-      </div>
-      <label class="visually-hidden" for="position">播放进度</label>
-      <input id="position" type="range" min="0" max="0" step="0.1" value="0" disabled>
-      <div class="times"><output id="elapsed">0:00</output><output id="duration">0:00</output></div>
-      <div class="transport">
-        <button id="previous" class="icon-button" type="button" aria-label="上一章" title="上一章">${icon('previous')}</button>
-        <button id="rewind" class="icon-button seek-button" type="button" aria-label="快退 15 秒" title="快退 15 秒">${icon('rewind')}<span aria-hidden="true">15</span></button>
-        <button id="play" class="icon-button primary" type="button" aria-label="播放" title="播放" data-mode="play">${icon('play')}${icon('pause')}${icon('retry')}</button>
-        <button id="forward" class="icon-button seek-button" type="button" aria-label="快进 30 秒" title="快进 30 秒">${icon('forward')}<span aria-hidden="true">30</span></button>
-        <button id="next" class="icon-button" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
       </div>
       <div class="options">
         <label id="speed-control" title="倍速">${icon('speed')}
@@ -131,6 +131,21 @@ function html(webview, media, origin, version) {
         </div>
       </div>
     </section>
+    <footer id="playback-bar" aria-label="播放条" hidden>
+      <div class="playback-bar-main">
+        <button id="show-playing" type="button" aria-label="打开播放详情"></button>
+        <div class="transport">
+          <button id="previous" class="icon-button" type="button" aria-label="上一章" title="上一章">${icon('previous')}</button>
+          <button id="rewind" class="icon-button seek-button" type="button" aria-label="快退 15 秒" title="快退 15 秒">${icon('rewind')}<span aria-hidden="true">15</span></button>
+          <button id="play" class="icon-button primary" type="button" aria-label="播放" title="播放" data-mode="play">${icon('play')}${icon('pause')}${icon('retry')}</button>
+          <button id="forward" class="icon-button seek-button" type="button" aria-label="快进 30 秒" title="快进 30 秒">${icon('forward')}<span aria-hidden="true">30</span></button>
+          <button id="next" class="icon-button" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
+        </div>
+      </div>
+      <label class="visually-hidden" for="position">播放进度</label>
+      <input id="position" type="range" min="0" max="0" step="0.1" value="0" disabled>
+      <div class="times"><output id="elapsed">0:00</output><output id="duration">0:00</output></div>
+    </footer>
     <audio id="audio" preload="metadata"></audio>
   </main>
   <script nonce="${nonce}" src="${resource('player.js')}"></script>
@@ -153,9 +168,14 @@ class Player {
     this.postSection();
   }
 
-  revealBook(bookId, trackId) {
-    if (this.book?.id !== bookId || this.syncState?.conflicted ||
-        (trackId !== undefined && this.chapters?.[this.index]?.id !== trackId)) return false;
+  revealBook(bookId) {
+    if (this.book?.id !== bookId || this.syncState?.conflicted) return false;
+    void this.reveal('playback');
+    return true;
+  }
+
+  revealSong(tracks, index) {
+    if (!this.music || this.chapters !== tracks || this.index !== index) return false;
     void this.reveal('playback');
     return true;
   }
@@ -187,21 +207,25 @@ class Player {
     }
   }
 
-  async open(api, book, chapters, index, progress, autoplay) {
+  async open(api, { book, tracks, index, position, autoplay }) {
     await this.reveal('playback');
     await this.proxyReady;
     this.api = api;
     this.book = book;
-    this.chapters = chapters;
-    this.progress = progress;
-    this.syncState = { revision: progress?.revision ?? 0, conflicted: false };
+    this.chapters = tracks;
+    this.progress = position;
+    this.syncState = book ? { revision: position?.revision ?? 0, conflicted: false } : { revisions: new Map() };
     this.post({ type: 'sync', warning: '' });
     this.postChapters();
     this.loadChapter(index, autoplay);
   }
 
   get music() {
-    return this.book?.content_type === 'music';
+    return !!this.chapters && !this.book;
+  }
+
+  get workId() {
+    return this.book?.id ?? this.chapters?.[this.index]?.work_id;
   }
 
   loadChapter(index, autoplay = true) {
@@ -227,7 +251,6 @@ class Player {
       type: 'load',
       serial,
       url,
-      bookId: this.book.id,
       book: this.music ? chapter.title || '未命名歌曲' : this.book.title || '未命名书籍',
       author: (this.music ? [chapter.artist, chapter.album_title] : [this.book.author, this.book.narrator])
         .filter(Boolean).join(' · '),
@@ -335,7 +358,7 @@ class Player {
         await this.onAbout(message.request);
         return;
       case 'openItem':
-        await this.onOpenItem(message.id, message.section, message.contentType);
+        await this.onOpenItem(message.id, message.section, message.contentType, message.catalogKey);
         return;
     }
     const source = this.source;
@@ -369,41 +392,47 @@ class Player {
     const sync = this.syncState;
     if (!Number.isSafeInteger(offset) || offset < 0 || sync.conflicted) return;
     const api = this.api;
-    const bookId = this.book.id;
-    const next = !this.music && message.ended === true ? this.chapters[this.index + 1] : undefined;
+    const workId = this.workId;
+    const music = this.music;
+    const next = !music && message.ended === true ? this.chapters[this.index + 1] : undefined;
     const payload = {
       track_id: (next || this.chapters[this.index]).id,
       offset_ms: next ? 0 : offset,
-      finished: !this.music && message.ended === true && !next,
+      finished: !music && message.ended === true && !next,
     };
-    this.progress = payload;
+    if (!music) this.progress = payload;
 
-    const music = this.music;
     const platform = this.platform;
     this.writes = this.writes.then(async () => {
       if (sync.conflicted) return;
       let warning = '';
       try {
-        const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision }, platform);
-        sync.revision = saved.revision;
-      } catch (error) {
-        if (error.status === 409 && music) {
-          try {
-            const { position } = await api.book(bookId);
-            sync.revision = position?.revision ?? 0;
-            const saved = await api.saveProgress(bookId, { ...payload, revision: sync.revision }, platform);
-            sync.revision = saved.revision;
-            error = undefined;
-          } catch (retryError) {
-            error = retryError;
-          }
-        } else if (error.status === 409) {
-          sync.conflicted = true;
+        if (music) {
+          await this.saveSongPosition(api, workId, payload, platform, sync.revisions);
+        } else {
+          const saved = await api.saveProgress(workId, { ...payload, revision: sync.revision }, platform);
+          sync.revision = saved.revision;
         }
-        if (error) warning = `进度同步失败 · ${error.message}`;
+      } catch (error) {
+        if (!music && error.status === 409) sync.conflicted = true;
+        warning = `进度同步失败 · ${error.message}`;
       }
       if (this.view === view && this.syncState === sync) this.post({ type: 'sync', warning });
     });
+  }
+
+  async saveSongPosition(api, workId, payload, platform, revisions) {
+    const save = async (revision) => {
+      const saved = await api.saveProgress(workId, { ...payload, revision }, platform);
+      revisions.set(workId, saved.revision);
+    };
+    try {
+      await save(revisions.get(workId) ?? (await api.position(workId)).revision);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      revisions.delete(workId);
+      await save((await api.position(workId)).revision);
+    }
   }
 
   saveActivity({ position, activity }) {
@@ -411,7 +440,7 @@ class Player {
         !Number.isSafeInteger(activity.listenedMs) || activity.listenedMs < 1) return;
     const { api, activityId, platform } = this;
     const snapshot = {
-      work_id: this.book.id,
+      work_id: this.workId,
       track_id: this.chapters[this.index].id,
       started_at: activity.startedAt,
       touched_at: activity.touchedAt,
