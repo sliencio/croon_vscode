@@ -393,6 +393,7 @@ function updateSelectedSongs() {
 function renderCatalog() {
   const matches = matchingItems('catalog', catalogItems);
   byId('song-selection').hidden = contentType.value !== 'music' || !catalogItems.some(item => !item.group);
+  byId('play-all-songs').hidden = section !== 'browse' || selectingSongs || !matches.some(item => !item.group);
   byId('select-songs').setAttribute('aria-pressed', String(selectingSongs));
   byId('select-songs').textContent = selectingSongs ? '完成' : '选择';
   byId('select-all-songs').hidden = byId('add-selected-songs').hidden = !selectingSongs;
@@ -403,13 +404,21 @@ function renderCatalog() {
       if (selectedSongs.has(item.id)) selectedSongs.delete(item.id);
       else selectedSongs.add(item.id);
       renderCatalog();
-    } else send('openItem', { id: item.id, section, contentType: contentType.value, catalogKey: catalogKey() });
+    } else openCatalogItem(item, matches);
   });
   byId('catalog-more').hidden = matches.length <= catalogLimit;
   byId('catalog-status').textContent = matches.length ? ''
     : byId('catalog-search').value.trim() ? '没有匹配的结果。'
       : section === 'recent' ? '还没有播放记录。'
         : contentType.value === 'music' ? '暂无内容。' : '当前媒体库没有书籍。';
+}
+
+function openCatalogItem(item, matches) {
+  send('openItem', {
+    id: item.id, section, contentType: contentType.value, catalogKey: catalogKey(),
+    queueIds: contentType.value === 'music' && section !== 'recent'
+      ? matches.filter(entry => !entry.group).map(entry => entry.id) : undefined,
+  });
 }
 
 function renderChapters(locateCurrent = false) {
@@ -670,7 +679,13 @@ contentType.addEventListener('change', () => {
 });
 byId('catalog-search').addEventListener('input', () => {
   catalogLimit = pageSize;
+  selectingSongs = false;
+  selectedSongs.clear();
   renderCatalog();
+});
+byId('play-all-songs').addEventListener('click', () => {
+  const matches = matchingItems('catalog', catalogItems).filter(item => !item.group);
+  if (matches.length) openCatalogItem(matches[0], matches);
 });
 byId('select-songs').addEventListener('click', () => {
   selectingSongs = !selectingSongs;

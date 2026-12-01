@@ -95,7 +95,7 @@ async function activate(context) {
     allSongs = undefined;
   };
 
-  const openItem = run(async (id, section, contentType, catalogKey) => {
+  const openItem = run(async (id, section, contentType, catalogKey, queueIds) => {
     const session = api;
     if (!session || !Number.isSafeInteger(id) || id < 1) return;
     if (contentType === 'music') {
@@ -105,9 +105,13 @@ async function activate(context) {
       if (section === 'recent') {
         tracks = await withProgress('正在加载歌曲', () => loadSongs(session));
         if (!tracks.some((track) => track.id === id)) tracks = [song];
+      } else if (Array.isArray(queueIds)) {
+        const selected = new Set(queueIds);
+        if (!selected.has(id)) return;
+        tracks = tracks.filter(track => selected.has(track.id));
       }
       const index = tracks.findIndex((track) => track.id === id);
-      if (player.revealSong(tracks, index)) return;
+      if (!Array.isArray(queueIds) && player.revealSong(tracks, index)) return;
       await player.capture();
       await player.open(session, { tracks, index, autoplay: true });
       return;

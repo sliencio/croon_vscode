@@ -84,6 +84,7 @@ function html(webview, media, origin, version) {
       <button id="create-playlist" type="button" hidden>新建歌单</button>
       <input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者">
       <div id="song-selection" hidden>
+        <button id="play-all-songs" type="button">播放全部</button>
         <button id="select-all-songs" type="button" hidden>全选</button>
         <button id="select-songs" type="button" aria-pressed="false">选择</button>
         <button id="add-selected-songs" type="button" hidden>添加到歌单</button>
@@ -367,7 +368,7 @@ class Player {
         await this.onPlaylistAction(message);
         return;
       case 'openItem':
-        await this.onOpenItem(message.id, message.section, message.contentType, message.catalogKey);
+        await this.onOpenItem(message.id, message.section, message.contentType, message.catalogKey, message.queueIds);
         return;
     }
     const source = this.source;
