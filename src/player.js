@@ -238,9 +238,11 @@ class Player {
   loadChapter(index, autoplay = true) {
     const chapter = this.chapters?.[index];
     if (!chapter) return;
-    const position = !this.music && this.progress?.track_id === chapter.id && !this.progress.finished
-      ? this.progress.offset_ms / 1000 : 0;
     const duration = chapter.duration_ms / 1000;
+    const saved = this.progress?.track_id === chapter.id && !this.progress.finished
+      ? this.progress.offset_ms / 1000 : 0;
+    const position = this.music && duration > 0 && saved >= duration ? 0 : saved;
+    if (this.music) this.progress = undefined;
     this.index = index;
     this.lyrics = undefined;
     this.loadSource(false, position, autoplay, duration);

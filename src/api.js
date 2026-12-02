@@ -187,8 +187,9 @@ class CroonApi {
     return typeof data?.lyrics === 'string' ? data.lyrics : '';
   }
 
-  async recent(contentType = 'audiobook') {
+  async recent(contentType = 'audiobook', trackId) {
     const query = new URLSearchParams({ content_type: contentType, limit: '100' });
+    if (trackId != null) query.set('track_id', segment(trackId));
     const { items } = await this.json('/recent?' + query);
     return items;
   }

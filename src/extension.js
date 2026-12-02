@@ -113,7 +113,10 @@ async function activate(context) {
       const index = tracks.findIndex((track) => track.id === id);
       if (!Array.isArray(queueIds) && player.revealSong(tracks, index)) return;
       await player.capture();
-      await player.open(session, { tracks, index, autoplay: true });
+      const recent = await session.recent('music', id).catch(() => []);
+      const position = recent.find(item => item.position?.track_id === id)?.position;
+      if (session !== api) return;
+      await player.open(session, { tracks, index, position, autoplay: true });
       return;
     }
     if (player.revealBook(id)) return;
