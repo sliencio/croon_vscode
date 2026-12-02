@@ -510,6 +510,13 @@ function load(message) {
   const newChapter = source?.index !== message.index;
   activity = undefined;
   source = message;
+  if (navigator.mediaSession && typeof MediaMetadata === 'function') {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: source.book,
+      artist: source.author,
+      artwork: source.cover ? [{ src: source.cover }] : [],
+    });
+  }
   updatePlaybackVisibility();
   ready = false;
   auditioned = false;
@@ -677,7 +684,15 @@ contentType.addEventListener('change', () => {
   search.setAttribute('aria-label', search.placeholder);
   fetchCatalog();
 });
-byId('catalog-search').addEventListener('input', () => {
+function bindFilter(id, renderResults) {
+  const input = byId(id);
+  input.addEventListener('input', event => {
+    if (!event.isComposing) renderResults();
+  });
+  input.addEventListener('compositionend', renderResults);
+}
+
+bindFilter('catalog-search', () => {
   catalogLimit = pageSize;
   selectingSongs = false;
   selectedSongs.clear();
@@ -708,7 +723,7 @@ byId('catalog-more').addEventListener('click', () => {
   catalogLimit += pageSize;
   renderCatalog();
 });
-byId('chapter-search').addEventListener('input', () => {
+bindFilter('chapter-search', () => {
   chapterPage = 0;
   renderChapters();
 });
@@ -815,6 +830,7 @@ window.addEventListener('message', ({ data }) => {
     toggleChapters(false);
   } else if (data.type === 'reset') {
     source = undefined;
+    if (navigator.mediaSession) navigator.mediaSession.metadata = null;
     activity = undefined;
     ready = false;
     audio.removeAttribute('src');

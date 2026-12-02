@@ -256,10 +256,17 @@ class Player {
     const offset = transcode ? Math.max(0, Math.floor(position)) : 0;
     const url = this.proxy.source(this.api, chapter.id, transcode, offset);
     this.activityId = randomBytes(16).toString('hex');
+    const coverPath = this.music ? chapter.cover_path : this.book.cover_path;
+    const [{ cover }] = this.proxy.setCovers(this.api, [{
+      coverPath,
+      coverId: this.music && chapter.track_cover ? chapter.id : this.workId,
+      trackCover: this.music && chapter.track_cover,
+    }]);
     this.source = {
       type: 'load',
       serial,
       url,
+      cover,
       book: this.music ? chapter.title || '未命名歌曲' : this.book.title || '未命名书籍',
       author: (this.music ? [chapter.artist, chapter.album_title] : [this.book.author, this.book.narrator])
         .filter(Boolean).join(' · '),
