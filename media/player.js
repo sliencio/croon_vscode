@@ -145,9 +145,11 @@ function render() {
     byId('elapsed').value = time(current());
   }
   byId('duration').value = total ? time(total) : '—';
-  const mode = failed ? 'retry' : audio.paused ? 'play' : 'pause';
+  const loading = source && !failed && (changing || (!ready && source.autoplay) ||
+    (!audio.paused && !audio.ended && audio.readyState < audio.HAVE_FUTURE_DATA));
+  const mode = loading ? 'loading' : failed ? 'retry' : audio.paused ? 'play' : 'pause';
   if (play.dataset.mode !== mode) {
-    const label = { play: '播放', pause: '暂停', retry: '重试' }[mode];
+    const label = { loading: '正在加载…', play: '播放', pause: '暂停', retry: '重试' }[mode];
     play.dataset.mode = mode;
     play.title = label;
     play.setAttribute('aria-label', label);
@@ -641,6 +643,7 @@ audio.addEventListener('durationchange', render);
 audio.addEventListener('waiting', () => {
   stopActivity();
   if (ready && !changing && !audio.paused) status.textContent = '正在缓冲…';
+  render();
 });
 audio.addEventListener('ended', () => {
   if (!source || changing || !audio.ended) return;

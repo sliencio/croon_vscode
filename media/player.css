@@ -392,6 +392,19 @@ h2 {
   display: block;
 }
 
+#play[data-mode="loading"]::before {
+  content: "";
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: play-spin .8s linear infinite;
+}
+
+@keyframes play-spin { to { transform: rotate(1turn); } }
+
 #position {
   width: 100%;
   margin: 6px 0 2px;
