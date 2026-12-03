@@ -4,6 +4,7 @@ const audio = byId('audio');
 const position = byId('position');
 const speed = byId('speed');
 const volume = byId('volume');
+const barVolume = byId('bar-volume');
 const status = byId('status');
 const play = byId('play');
 const lyrics = byId('lyrics');
@@ -13,6 +14,7 @@ const lyricsStatus = byId('lyrics-status');
 const preferences = vscode.getState() || {};
 if ([...speed.options].some((option) => option.value === preferences.speed)) speed.value = preferences.speed;
 if (Number.isFinite(preferences.volume)) volume.value = preferences.volume;
+if (barVolume) barVolume.value = volume.value;
 audio.volume = Number(volume.value);
 
 let source;
@@ -768,12 +770,22 @@ position.addEventListener('blur', () => {
 function updatePreferences() {
   applyPlaybackRate();
   audio.volume = Number(volume.value);
+  if (barVolume) barVolume.value = volume.value;
   vscode.setState({ speed: speed.value, volume: audio.volume });
   send('preferences', { speed: speed.value, volume: audio.volume });
 }
 speed.addEventListener('change', updatePreferences);
-volume.addEventListener('input', () => { audio.volume = Number(volume.value); });
+volume.addEventListener('input', () => {
+  audio.volume = Number(volume.value);
+  if (barVolume) barVolume.value = volume.value;
+});
 volume.addEventListener('change', updatePreferences);
+// 播放条上的音量滑杆和外接显示器场景：系统音量键未必管得到应用输出。
+barVolume?.addEventListener('input', () => {
+  volume.value = barVolume.value;
+  audio.volume = Number(barVolume.value);
+});
+barVolume?.addEventListener('change', updatePreferences);
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'load') load(data);
@@ -857,6 +869,7 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.type === 'preferences') {
     if ([...speed.options].some((option) => option.value === data.speed)) speed.value = data.speed;
     if (Number.isFinite(data.volume)) volume.value = data.volume;
+    if (barVolume) barVolume.value = volume.value;
     applyPlaybackRate();
     audio.volume = Number(volume.value);
   }

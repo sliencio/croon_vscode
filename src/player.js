@@ -148,6 +148,7 @@ function html(webview, media, origin, version) {
           <button id="forward" class="icon-button seek-button" type="button" aria-label="快进 30 秒" title="快进 30 秒">${icon('forward')}<span aria-hidden="true">30</span></button>
           <button id="next" class="icon-button" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
         </div>
+        <label class="bar-volume" title="音量">${icon('volume')}<input id="bar-volume" aria-label="音量" type="range" min="0" max="1" step="0.05" value="1"></label>
       </div>
       <label class="visually-hidden" for="position">播放进度</label>
       <input id="position" type="range" min="0" max="0" step="0.1" value="0" disabled>
