@@ -5,6 +5,8 @@ const position = byId('position');
 const speed = byId('speed');
 const volume = byId('volume');
 const barVolume = byId('bar-volume');
+const barVolumeButton = byId('bar-volume-button');
+const barVolumePop = byId('bar-volume-pop');
 const status = byId('status');
 const play = byId('play');
 const lyrics = byId('lyrics');
@@ -786,6 +788,14 @@ barVolume?.addEventListener('input', () => {
   audio.volume = Number(barVolume.value);
 });
 barVolume?.addEventListener('change', updatePreferences);
+barVolumeButton?.addEventListener('click', () => {
+  if (barVolumePop) barVolumePop.hidden = !barVolumePop.hidden;
+});
+document.addEventListener('click', (event) => {
+  if (!barVolumePop || barVolumePop.hidden) return;
+  if (event.target.closest?.('.bar-volume')) return;
+  barVolumePop.hidden = true;
+});
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'load') load(data);

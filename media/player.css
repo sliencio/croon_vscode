@@ -344,9 +344,9 @@ h2 {
 }
 
 .bar-volume {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
   flex: none;
   color: var(--vscode-descriptionForeground);
 }
@@ -356,8 +356,34 @@ h2 {
   height: 14px;
 }
 
-.bar-volume input {
-  width: 64px;
+/* 竖向滑杆收在弹出层里，侧栏很窄也不额外占宽度。 */
+.bar-volume-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  height: 116px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px #0006;
+  z-index: 20;
+}
+
+.bar-volume-pop[hidden] {
+  display: none;
+}
+
+#bar-volume {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 18px;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  accent-color: var(--vscode-focusBorder);
 }
 
 .transport {
