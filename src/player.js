@@ -14,12 +14,12 @@ function seconds(value) {
 
 const icons = {
   chapters: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
-  previous: '<path d="M5 5v14m13-13L8 12l10 6z"/>',
-  next: '<path d="M19 5v14M6 6l10 6-10 6z"/>',
+  previous: '<path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" fill="currentColor" stroke="none"/>',
   rewind: '<path d="M4 11a8 8 0 1 1 1.5 6.5M4 5v6h6"/>',
   forward: '<path d="M20 11a8 8 0 1 0-1.5 6.5M20 5v6h-6"/>',
-  play: '<path d="M8 5l12 7-12 7z" fill="currentColor" stroke="none"/>',
-  pause: '<path d="M9 6v12m6-12v12" stroke-width="3"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor" stroke="none"/>',
   retry: '<path d="M20 6v5h-5m5 0a8 8 0 1 0-1 6"/>',
   speed: '<path d="M4 17a8 8 0 1 1 16 0m-8-3 4-4M12 18h.1"/>',
   volume: '<path d="M11 5 6 9H3v6h3l5 4zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
@@ -144,7 +144,7 @@ function html(webview, media, origin, version) {
         <div class="transport">
           <button id="previous" class="icon-button" type="button" aria-label="上一章" title="上一章">${icon('previous')}</button>
           <button id="rewind" class="icon-button seek-button" type="button" aria-label="快退 15 秒" title="快退 15 秒">${icon('rewind')}<span aria-hidden="true">15</span></button>
-          <button id="play" class="icon-button primary" type="button" aria-label="播放" title="播放" data-mode="play">${icon('play')}${icon('pause')}${icon('retry')}</button>
+          <button id="play" class="icon-button" type="button" aria-label="播放" title="播放" data-mode="play">${icon('play')}${icon('pause')}${icon('retry')}</button>
           <button id="forward" class="icon-button seek-button" type="button" aria-label="快进 30 秒" title="快进 30 秒">${icon('forward')}<span aria-hidden="true">30</span></button>
           <button id="next" class="icon-button" type="button" aria-label="下一章" title="下一章">${icon('next')}</button>
         </div>
