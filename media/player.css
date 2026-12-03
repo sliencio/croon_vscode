@@ -314,6 +314,11 @@ h2 {
   flex: none;
 }
 
+#music-group-title {
+  cursor: pointer;
+  user-select: none;
+}
+
 #playback-bar {
   flex: none;
   margin-top: auto;

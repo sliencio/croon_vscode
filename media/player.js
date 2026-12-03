@@ -35,6 +35,10 @@ let musicTab = 'songs';
 let musicGroup;
 const musicTabs = byId('music-tabs');
 const musicGroupHeader = byId('music-group');
+// 点分组标题回到列表顶部，长列表滚下去以后不用一路往上拖。
+byId('music-group-title').addEventListener('click', () => {
+  byId('catalog').scrollTo({ top: 0, behavior: 'smooth' });
+});
 let sectionBeforeAbout = 'recent';
 let aboutRequest = 0;
 let request = 0;
