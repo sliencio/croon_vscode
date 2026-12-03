@@ -72,19 +72,22 @@ function html(webview, media, origin, version) {
         <button id="refresh" type="button">刷新</button>
       </div>
       <div id="music-tabs" aria-label="音乐分类" role="group" hidden>
-        <button type="button" data-music-tab="songs" aria-pressed="true">全部歌曲</button>
+        <button type="button" data-music-tab="songs" aria-pressed="true">歌曲</button>
         <button type="button" data-music-tab="albums" aria-pressed="false">专辑</button>
         <button type="button" data-music-tab="artists" aria-pressed="false">歌手</button>
         <button type="button" data-music-tab="playlists" aria-pressed="false">歌单</button>
+        <button type="button" id="catalog-search-open" aria-label="搜索" title="搜索" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
       </div>
       <div id="music-group" hidden>
         <button id="music-back" type="button">返回</button>
         <h2 id="music-group-title"></h2>
       </div>
       <button id="create-playlist" type="button" hidden>新建歌单</button>
-      <input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者">
+      <div id="catalog-search-inline"><input id="catalog-search" type="search" aria-label="搜索书籍" placeholder="搜索书名、作者或演播者"></div>
+      <dialog id="catalog-search-dialog" aria-label="搜索"><form></form></dialog>
       <div id="song-selection" hidden>
         <button id="play-all-songs" type="button">播放全部</button>
+        <span class="song-action-divider" aria-hidden="true"></span>
         <button id="select-all-songs" type="button" hidden>全选</button>
         <button id="select-songs" type="button" aria-pressed="false">选择</button>
         <button id="add-selected-songs" type="button" hidden>添加到歌单</button>
@@ -277,6 +280,7 @@ class Player {
       author: (this.music ? [chapter.artist, chapter.album_title] : [this.book.author, this.book.narrator])
         .filter(Boolean).join(' · '),
       music: this.music,
+      trackId: chapter.id,
       index: this.index,
       count: this.chapters.length,
       transcode,

@@ -42,8 +42,14 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   const playlistWrites = [];
   const revisions = new Map([[10, 5], [20, 9]]);
   t.mock.method(global, 'fetch', async (url, options) => {
-    const path = new URL(url).pathname;
-    if (path === '/music/songs') return Response.json({ songs, total: songs.length });
+    const { pathname: path, searchParams } = new URL(url);
+    if (path === '/library/sources') {
+      return Response.json({ sources: [{ id: 1, title: 'Music', content_type: 'music' }] });
+    }
+    if (path === '/music/songs') {
+      const filtered = searchParams.get('source_id') === '1' ? [songs[1]] : songs;
+      return Response.json({ songs: filtered, total: filtered.length });
+    }
     if (path === '/music/artists') return Response.json({ artists: [{ name: 'Singer A' }], total: 1 });
     if (path === '/playlists') {
       if (options.method === 'POST') {
@@ -90,9 +96,9 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   t.after(() => player.dispose());
 
   let request = 0;
-  async function browse(musicTab, groupId) {
-    const catalogKey = JSON.stringify([musicTab, groupId]);
-    await player.onCatalog({ request: ++request, section: 'browse', contentType: 'music', catalogKey, musicTab, groupId });
+  async function browse(musicTab, groupId, libraryId) {
+    const catalogKey = JSON.stringify([musicTab, groupId, libraryId]);
+    await player.onCatalog({ request: ++request, section: 'browse', contentType: 'music', catalogKey, musicTab, groupId, libraryId });
     const message = messages.at(-1);
     assert.equal(message.type, 'catalog');
     assert.equal(message.error, undefined);
@@ -101,8 +107,11 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
 
   const all = await browse('songs');
   assert.deepEqual(all.items.map(({ id }) => id), [1, 2, 3]);
+  const filtered = await browse('songs', undefined, '1');
+  assert.deepEqual(filtered.items.map(({ id }) => id), [2]);
   await player.receive({ type: 'openItem', section: 'browse', contentType: 'music', catalogKey: all.catalogKey, id: 1 });
   assert.equal(player.source.count, 3);
+  assert.equal(player.source.trackId, 1);
   const report = () => player.receive({
     type: 'progress', serial: player.source.serial, position: 1,
     activity: { startedAt: '2026-11-30T00:00:00Z', touchedAt: '2026-11-30T00:00:01Z', listenedMs: 1000 },
@@ -110,6 +119,7 @@ test('歌曲列表按入口建立队列，跨专辑切歌时分别保存播放�
   await report();
   await player.receive({ type: 'switch', serial: player.source.serial, index: 1 });
   assert.equal(player.source.book, 'Second');
+  assert.equal(player.source.trackId, 2);
   await report();
   await player.receive({ type: 'switch', serial: player.source.serial, index: 0 });
   await report();

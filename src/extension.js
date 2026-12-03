@@ -182,6 +182,9 @@ async function activate(context) {
       let songs;
       if (contentType === 'music') {
         if (refresh) allSongs = undefined;
+        if (section === 'browse' && musicTab !== 'playlists') {
+          libraries = await session.libraries('music');
+        }
         if (section === 'recent') {
           const recent = (await session.recent('music')).filter(({ song }) => song);
           songs = recent.map(({ song }) => song);
@@ -195,12 +198,12 @@ async function activate(context) {
             }));
           }
         } else if (musicTab === 'artists' && typeof groupId !== 'string') {
-          items = (await session.artists()).map((artist) => ({
+          items = (await session.artists(libraryId)).map((artist) => ({
             id: artist.name, group: true, title: artist.name || '未知歌手',
             detail: `${artist.album_count} 张专辑 · ${artist.track_count} 首`,
           }));
         } else {
-          const all = await loadSongs(session);
+          const all = libraryId ? await session.songs(undefined, libraryId) : await loadSongs(session);
           if (musicTab === 'albums' && typeof groupId !== 'string') items = albumItems(all);
           else if (musicTab === 'albums') songs = all.filter((song) => albumId(song) === groupId);
           else if (musicTab === 'artists') songs = all.filter((song) => song.artist === groupId);

@@ -118,9 +118,9 @@ class CroonApi {
     });
   }
 
-  async libraries() {
+  async libraries(type = 'audiobook') {
     const { sources } = await this.json('/library/sources');
-    return sources.filter(({ content_type }) => content_type === 'audiobook')
+    return sources.filter(({ content_type }) => (content_type || 'audiobook') === type)
       .map(({ id, title }) => ({ id, name: title }));
   }
 
@@ -130,14 +130,17 @@ class CroonApi {
     return this.listAll('/works', 'works', query);
   }
 
-  songs(albumId) {
+  songs(albumId, libraryId) {
     const query = new URLSearchParams({ limit: '200' });
     if (albumId) query.set('album_id', albumId);
+    if (libraryId) query.set('source_id', libraryId);
     return this.listAll('/music/songs', 'songs', query);
   }
 
-  artists() {
-    return this.listAll('/music/artists', 'artists', new URLSearchParams({ limit: '200' }));
+  artists(libraryId) {
+    const query = new URLSearchParams({ limit: '200' });
+    if (libraryId) query.set('source_id', libraryId);
+    return this.listAll('/music/artists', 'artists', query);
   }
 
   async playlists() {

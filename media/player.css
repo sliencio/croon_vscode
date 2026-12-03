@@ -91,6 +91,24 @@ body {
   padding-top: 6px;
 }
 
+#music-tabs #library { max-width: 33%; min-width: 0; text-overflow: ellipsis; }
+#music-tabs [data-music-tab] { min-width: clamp(40px, 13.5vw, 56px); border-radius: 16px; padding-inline: 6px; }
+#catalog-search-open svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+#catalog-search-dialog {
+  position: fixed;
+  inset: 14vh 0 auto;
+  width: min(400px, calc(100% - 24px));
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 10px;
+  background: var(--vscode-editor-background);
+  background: color-mix(in srgb, var(--vscode-editor-background) 78%, transparent);
+  backdrop-filter: blur(16px);
+}
+#catalog-search-dialog::backdrop { background: #0004; }
+#catalog-search-dialog input { margin: 0; background: transparent; }
+
 [hidden] {
   display: none !important;
 }
@@ -554,5 +572,12 @@ h2 {
   place-items: center;
 }
 
-#song-selection { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#song-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+#play-all-songs, #select-songs { padding-inline: 4px; }
+.song-action-divider { width: 1px; height: 15px; background: var(--vscode-panel-border, var(--vscode-foreground)); }
+#play-all-songs[hidden] + .song-action-divider { display: none; }
 .song-select { width: 16px; height: 16px; margin-inline: 6px; }
+.song-item[aria-current="true"] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+}
